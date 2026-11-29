@@ -80,6 +80,27 @@ def _on_surface(u_top: Array, theta: Array, lift: Array | float) -> tuple[Array,
     return radial * r[:, None] + np.stack([np.zeros_like(y), y, np.zeros_like(y)], axis=1), radial
 
 
+def _scattered_on_tree(count: int, min_gap: float, rng: np.random.Generator,
+                       tries: int = 4000) -> tuple[Array, Array]:
+    """Random spots on the tree surface, at least ``min_gap`` apart (dart throwing).
+
+    Candidates are area-uniform on the cone (``sqrt`` on the tip distance), so
+    the wide bottom gets proportionally more spots, like a hand-decorated tree.
+    """
+    u_top = np.sqrt(rng.random(tries)) * 0.9 + 0.06
+    theta = rng.random(tries) * 2 * np.pi
+    spots, _ = _on_surface(u_top, theta, lift=0.0)
+    keep: list[int] = []
+    for i in range(tries):
+        if all(np.linalg.norm(spots[i] - spots[j]) >= min_gap for j in keep):
+            keep.append(i)
+            if len(keep) == count:
+                break
+    else:
+        raise ValueError(f"only {len(keep)} of {count} spots fit with min_gap={min_gap}")
+    return u_top[keep], theta[keep]
+
+
 class Snow:
     """Flakes falling inside a cylinder around the tree; wraps vertically."""
 
@@ -222,15 +243,14 @@ class Scene:
                            kind=Kind.DROP, spec=0.35)
 
     def _build_ornaments(self, rng: np.random.Generator) -> None:
-        count = 18
-        s = (np.arange(count) + 0.5) / count
-        u_top = 0.05 + 0.9 * np.sqrt(s)  # area-uniform down the cone, top first
-        theta = np.arange(count) * np.pi * (3 - np.sqrt(5)) * 2.3 + rng.normal(0, 0.15, count)
+        count, min_gap = 18, 0.32
+        u_top, theta = _scattered_on_tree(count, min_gap, rng)
         radii = 0.07 + 0.04 * rng.random(count) * (0.4 + 0.6 * u_top)
         centers, _ = _on_surface(u_top, theta, lift=radii * 0.85)
         points, normals, owner = g.spheres(centers, radii, 700, rng)
         colors = ORNAMENT_COLORS[rng.permutation(np.arange(count) % len(ORNAMENT_COLORS))]
-        t0 = ORNAMENT_T0 + u_top * ORNAMENT_SPAN
+        # appear one by one in random order, not along a path
+        t0 = ORNAMENT_T0 + rng.permutation(count) / count * ORNAMENT_SPAN
         self.cloud.add(points, normals, colors[owner], t0=t0[owner], dur=0.45, kind=Kind.POP,
                        anchor=centers[owner], spec=1.0, emissive=0.12)
 
