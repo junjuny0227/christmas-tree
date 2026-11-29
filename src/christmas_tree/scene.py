@@ -158,7 +158,10 @@ class Scene:
             points, normals = g.star_prism(0.2, 0.085, 0.07, 4000, rng)
             colors, emissive = self.theme.topper, 0.85
         else:
-            points, normals, colors = kitty.bow(rng, size=1.6, n=4000, depth=0.6)
+            # the same bow Kitty wears, at the same on-screen angle. The billboard's
+            # local +x is screen right, the figure's (facing the camera) is screen left,
+            # so the tilt sign flips.
+            points, normals, colors = kitty.bow(rng, size=2.0, n=5000, depth=0.6, tilt=-0.25)
             emissive = 0.35
         self._star_local, self._star_normals = points, normals
         self._star_center = np.array([0.0, TREE_TOP + 0.13, 0.0])

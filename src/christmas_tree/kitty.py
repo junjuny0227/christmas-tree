@@ -17,7 +17,7 @@ BLACK = np.array([25, 20, 25])
 NOSE = np.array([255, 205, 40])
 BOW = np.array([235, 30, 60])
 BOW_KNOT = np.array([200, 20, 50])
-BOW_FOLD = np.array([150, 10, 40])
+BOW_OUTLINE = np.array([70, 5, 25])
 OVERALLS = np.array([70, 120, 230])
 SHIRT = np.array([235, 30, 60])
 
@@ -28,51 +28,54 @@ BODY_Y = 0.11
 HEAD_Y = BODY_Y + BODY_R[1] + HEAD_R[1] * 0.8
 
 
-def bow(rng: np.random.Generator, size: float = 1.0, n: int = 2600,
-        depth: float = 1.0) -> tuple[Array, Array, Array]:
-    """A ribbon bow, centred on the origin, facing +z.
+# Hello Kitty's bow, in bow-local units (scaled by ``size``)
+BOW_W, BOW_H = 0.15, 0.09          # half width / half height of a lobe at its outer end
+KNOT_X, KNOT_Y = 0.034, 0.044      # knot half axes
+OUTLINE = 0.016                    # dark rim; the character is drawn with outlines
 
-    Drawn as a 2D silhouette (two flared wings, a knot, two notched tails),
-    extruded to a thin slab. Normals are bent like a puffy pillow so the
-    wings shade from a bright middle to darker folds instead of looking flat.
-    """
-    W, H = 0.15, 0.08          # half width of a wing / half height at its outer end
-    KNOT_X, KNOT_Y = 0.028, 0.034
-    xy = (rng.random((n * 4, 2)) * 2 - 1) * np.array([W, H + 0.12]) - np.array([0.0, 0.06])
-    x, y = xy[:, 0], xy[:, 1]
+
+def _bow_shape(x: Array, y: Array, inset: float = 0.0) -> tuple[Array, Array]:
+    """(lobe, knot) masks of the bow silhouette, shrunk by ``inset``."""
     ax = np.abs(x)
+    w, h = BOW_W - inset, BOW_H - inset
+    flare = np.clip((ax - KNOT_X) / (w - KNOT_X), 0, 1)
+    half_h = h * (0.34 + 0.66 * flare**0.45) - inset * 0.5 * (1 - flare)
+    round_end = ((ax - (w - h)) / h) ** 2 + (y / h) ** 2 < 1
+    lobe = (ax > KNOT_X * 0.5) & (np.abs(y) < half_h) & ((ax < w - h) | round_end)
+    kx, ky = KNOT_X - inset * 0.6, KNOT_Y - inset * 0.6
+    knot = (x / kx) ** 2 + (y / ky) ** 2 < 1
+    return lobe, knot
 
-    # wings: narrow at the knot, flaring out, with a rounded outer end
-    flare = np.clip((ax - KNOT_X) / (W - KNOT_X), 0, 1)
-    half_h = H * (0.32 + 0.68 * flare**0.6)
-    round_end = ((ax - (W - H)) / H) ** 2 + (y / H) ** 2 < 1
-    wing = (ax > KNOT_X * 0.6) & (np.abs(y) < half_h) & ((ax < W - H) | round_end)
-    knot = (x / KNOT_X) ** 2 + (y / KNOT_Y) ** 2 < 1
-    # tails: two strips hanging down and outwards from the knot, notched ends
-    tail = np.zeros(len(xy), dtype=bool)
-    for side in (-1, 1):
-        along = -y  # 0 at the knot, grows downwards
-        centre_x = side * (0.012 + along * 0.45)
-        notch = 0.012 * (1 - np.abs(x - centre_x) / 0.02)
-        tail |= (along > 0.01) & (along < 0.12 - notch) & (np.abs(x - centre_x) < 0.02)
 
-    fold = wing & ~knot & (flare < 0.22)  # pinched fabric next to the knot
-    keep = (wing | knot | tail)
-    x, y, knot, tail, fold = (a[keep][:n] for a in (x, y, knot, tail, fold))
+def bow(rng: np.random.Generator, size: float = 1.0, n: int = 2600,
+        depth: float = 1.0, tilt: float = 0.0) -> tuple[Array, Array, Array]:
+    """Hello Kitty's bow, centred on the origin, facing +z.
 
-    # pillow normals: wings bulge around their middle, the knot around its own centre
-    wing_cx = np.sign(x) * (W * 0.55)
-    bulge_x = np.where(knot, x / KNOT_X, (x - wing_cx) / (W * 0.5))
-    bulge_y = np.where(knot, y / KNOT_Y, y / H)
+    Two big rounded lobes pinched into an oval knot, with a dark outline like
+    the character art. Drawn as a 2D silhouette extruded to a thin slab;
+    normals bulge like a cushion so each lobe shades bright-to-dark.
+    """
+    xy = (rng.random((n * 3, 2)) * 2 - 1) * np.array([BOW_W, BOW_H])
+    x, y = xy[:, 0], xy[:, 1]
+    lobe, knot = _bow_shape(x, y)
+    keep = lobe | knot
+    x, y, knot = x[keep][:n], y[keep][:n], knot[keep][:n]
+    inner_lobe, inner_knot = _bow_shape(x, y, inset=OUTLINE)
+    # the knot sits on top of the lobes, so only its own rim is outlined there
+    rim = np.where(knot, ~inner_knot, ~inner_lobe)
+
+    lobe_cx = np.sign(x) * (BOW_W * 0.6)
+    bulge_x = np.where(knot, x / KNOT_X, (x - lobe_cx) / (BOW_W * 0.5))
+    bulge_y = np.where(knot, y / KNOT_Y, y / BOW_H)
     side = np.where(rng.random(len(x)) < 0.5, -1.0, 1.0)
-    normals = np.stack([bulge_x * 0.55, bulge_y * 0.55, side], axis=1)
-    normals[tail] = np.stack([np.zeros(tail.sum()), np.zeros(tail.sum()), side[tail]], axis=1)
+    normals = np.stack([bulge_x * 0.5, bulge_y * 0.5, side], axis=1)
     normals /= np.linalg.norm(normals, axis=1, keepdims=True)
 
-    points = np.stack([x, y, side * 0.012 * depth + knot * 0.006], axis=1) * size
-    colors = np.where((knot | tail)[:, None], BOW_KNOT, BOW).astype(float)
-    colors[fold] = BOW_FOLD
-    return points, normals, colors
+    points = np.stack([x, y, side * 0.012 * depth + knot * 0.008], axis=1) * size
+    colors = np.where(knot[:, None], BOW_KNOT, BOW).astype(float)
+    colors[rim] = BOW_OUTLINE
+    # Kitty wears it at an angle; positive tilt raises the local +x lobe
+    return _tilt_z(points, tilt), _tilt_z(normals, tilt), colors
 
 
 def hello_kitty(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Array, Array]:
@@ -99,9 +102,9 @@ def hello_kitty(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Ar
 
     # her bow sits on her left ear, which is the viewer's right. Seen from the
     # front (+z) the viewer's right is local -x.
-    bow_p, bow_n, bow_c = bow(rng, size=0.95, n=2400)
-    bow_p = _tilt_z(bow_p, 0.25) + head_c + np.array([-0.12, HEAD_R[1] * 0.85, 0.06])
-    pieces.append((bow_p, _tilt_z(bow_n, 0.25), bow_c))
+    bow_p, bow_n, bow_c = bow(rng, size=0.95, n=2400, tilt=0.25)
+    bow_p = bow_p + head_c + np.array([-0.12, HEAD_R[1] * 0.85, 0.06])
+    pieces.append((bow_p, bow_n, bow_c))
 
     points = np.concatenate([p for p, _, _ in pieces]) * scale
     normals = np.concatenate([n for _, n, _ in pieces])
