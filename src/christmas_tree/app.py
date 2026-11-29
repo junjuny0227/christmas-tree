@@ -32,9 +32,9 @@ def camera_at(t: float):
 
 def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="ASCII 3D Christmas tree")
-    ap.add_argument("--cols", type=int, default=140)
-    ap.add_argument("--rows", type=int, default=60)
-    ap.add_argument("--font-size", type=int, default=13)
+    ap.add_argument("--cols", type=int, default=110)
+    ap.add_argument("--rows", type=int, default=48)
+    ap.add_argument("--font-size", type=int, default=12)
     ap.add_argument("--speed", type=float, default=1.0, help="animation speed multiplier")
     ap.add_argument("--snapshot", metavar="PNG", help="render one frame to a file and exit")
     ap.add_argument("--at", type=float, default=13.5, help="time (s) for --snapshot")
