@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import http.server
+import io
 import shutil
 import zipfile
 from pathlib import Path
@@ -19,14 +21,32 @@ WEB = ROOT / "web"
 SITE = ROOT / "site"
 
 
+def _package_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(PACKAGE.glob("*.py")):
+            # fixed timestamp: identical sources give an identical zip (and hash)
+            info = zipfile.ZipInfo(f"christmas_tree/{path.name}", date_time=(2020, 1, 1, 0, 0, 0))
+            zf.writestr(info, path.read_bytes(), zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
 def build() -> None:
+    """Copy web/ and add the Python package under a content-hashed name.
+
+    GitHub Pages serves everything with ``max-age=600`` and a hard reload does
+    not reliably refetch files requested later by JS, so the package and
+    main.js URLs change whenever their content does.
+    """
     shutil.rmtree(SITE, ignore_errors=True)
     shutil.copytree(WEB, SITE)
-    archive = SITE / "christmas_tree.zip"
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(PACKAGE.glob("*.py")):
-            zf.write(path, f"christmas_tree/{path.name}")
-    print(f"built {SITE.relative_to(ROOT)}/ ({archive.stat().st_size // 1024} KiB package)")
+    package = _package_zip()
+    digest = hashlib.sha256(package + (WEB / "main.js").read_bytes())
+    build_id = digest.hexdigest()[:10]
+    (SITE / f"christmas_tree.{build_id}.zip").write_bytes(package)
+    index = SITE / "index.html"
+    index.write_text(index.read_text().replace("__BUILD_ID__", build_id))
+    print(f"built {SITE.relative_to(ROOT)}/ (build {build_id}, {len(package) // 1024} KiB package)")
 
 
 def serve(port: int) -> None:

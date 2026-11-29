@@ -11,7 +11,9 @@ const ctx = canvas.getContext("2d", { alpha: false });
 async function loadPython() {
   const pyodide = await loadPyodide();
   await pyodide.loadPackage("numpy");
-  const archive = await (await fetch("christmas_tree.zip")).arrayBuffer();
+  // content-hashed file name (see scripts/build_web.py), so a cached old build is never reused
+  const packageUrl = document.querySelector('meta[name="package"]').content;
+  const archive = await (await fetch(packageUrl)).arrayBuffer();
   pyodide.unpackArchive(archive, "zip");
   return pyodide.pyimport("christmas_tree.web");
 }
