@@ -24,8 +24,9 @@ LIGHTS_SPAN = 1.2
 
 # --- shape constants --------------------------------------------------------
 GROUND_Y = 0.0
-TRUNK_TOP = 0.3
-TREE_TOP = 1.95
+TRUNK_TOP = 0.62  # lowest branches; high enough to show the trunk under them
+TRUNK_R = 0.14
+TREE_TOP = 2.12
 TREE_BASE_R = 0.88
 TREE_TIERS = 6
 RUG_R = 1.15
@@ -151,8 +152,15 @@ class Scene:
         self.cloud.add(points, radial, th.tree_inside, t0=TREE_T0, dur=1.6, kind=Kind.GROW,
                        anchor=anchor, spec=0.0)
 
-        tp, tn = g.cylinder(0.1, GROUND_Y, TRUNK_TOP + 0.05, 4000, rng)
-        self.cloud.add(tp, tn, th.trunk, t0=TREE_T0, dur=1.6, kind=Kind.GROW, anchor=anchor, spec=0.05)
+        tp, tn = g.cylinder(TRUNK_R, GROUND_Y, TRUNK_TOP + 0.12, 8000, rng)
+        # bark: vertical grooves (by angle) with a little noise, slightly flared foot
+        angle = np.arctan2(tp[:, 2], tp[:, 0])
+        groove = (np.sin(angle * 9 + np.sin(tp[:, 1] * 14) * 0.6) > 0.35)
+        shade = np.where(groove, 0.62, 1.0) * (0.9 + 0.2 * rng.random(len(tp)))
+        foot = 1 + 0.25 * np.clip(1 - tp[:, 1] / 0.12, 0, 1)
+        tp[:, [0, 2]] *= foot[:, None]
+        self.cloud.add(tp, tn, th.trunk * shade[:, None], t0=TREE_T0, dur=1.6, kind=Kind.GROW,
+                       anchor=anchor, spec=0.05)
 
     def _build_rug(self, rng: np.random.Generator) -> None:
         points, normals = g.disk(RUG_R, 20000, rng, y=GROUND_Y - 0.005)
