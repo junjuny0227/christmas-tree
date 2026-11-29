@@ -63,6 +63,7 @@ class Kind(IntEnum):
     POP = 1     # scale up with overshoot
     DROP = 2    # fall from above and bounce
     REVEAL = 3  # draw progressively along a 0..1 parameter
+    STATIC = 4  # always visible; positions are set by the scene each frame
 
 
 def _ease_out_cubic(p: Array) -> Array:
@@ -93,14 +94,20 @@ def _ease_out_bounce(p: Array) -> Array:
 
 @dataclass
 class Frame:
-    """Everything the renderer needs for one moment in time."""
+    """Everything the renderer needs for one moment in time.
+
+    Only ``points`` and ``visible`` change between frames; the other arrays are
+    the cloud's static attributes. ``points`` is a reused buffer, valid until
+    the next :meth:`Scene.frame` call.
+    """
 
     points: Array
+    visible: Array
     normals: Array
     colors: Array
     spec: Array
     emissive: Array
-    glyph: Array  # -1 = shade normally, otherwise a fixed glyph from renderer.FIXED_GLYPHS
+    glyph: Array  # -1 = shade normally, otherwise an index into raster.FIXED_GLYPHS
 
 
 class PointCloud:
@@ -110,8 +117,11 @@ class PointCloud:
         self._parts: list[dict[str, Array]] = []
 
     def add(self, points: Array, normals: Array, color, *, t0: float, dur: float, kind: Kind,
-            anchor=None, param: Array | None = None, spec: float = 0.2, emissive: float = 0.0) -> None:
+            anchor=None, param: Array | None = None, spec: float = 0.2, emissive: float = 0.0,
+            glyph: Array | int = -1) -> slice:
+        """Append a part; returns its index range in the finalized arrays."""
         n = len(points)
+        start = sum(len(part["points"]) for part in self._parts)
         colors = np.broadcast_to(np.asarray(color, dtype=float), (n, 3))
         anchor = points.mean(axis=0) if anchor is None else np.asarray(anchor, dtype=float)
         self._parts.append({
@@ -120,7 +130,9 @@ class PointCloud:
             "anchor": np.broadcast_to(anchor, (n, 3)),
             "param": np.zeros(n) if param is None else param,
             "spec": np.full(n, spec), "emissive": np.full(n, emissive),
+            "glyph": np.broadcast_to(glyph, (n,)),
         })
+        return slice(start, start + n)
 
     def finalize(self) -> None:
         """Concatenate all added parts into flat per-point arrays."""
@@ -131,35 +143,38 @@ class PointCloud:
         self.colors, self.anchor = cat("colors").astype(float), cat("anchor").astype(float)
         self.t0, self.dur, self.param = cat("t0"), cat("dur"), cat("param")
         self.spec, self.emissive = cat("spec"), cat("emissive")
-        self.kind = cat("kind").astype(int)
+        self.kind, self.glyph = cat("kind").astype(int), cat("glyph").astype(int)
+        self._reveal = np.flatnonzero(self.kind == Kind.REVEAL)
         self._parts.clear()
 
-    def evaluate(self, t: float) -> tuple[Array, Array]:
-        """Return animated positions and a visibility mask at time ``t``."""
+    def evaluate(self, t: float, out: Array) -> Array:
+        """Write animated positions at time ``t`` into ``out``; return the visibility mask.
+
+        Only points that are mid-animation are transformed, so the cost drops
+        to a plain copy once the scene has finished building.
+        """
         p = np.clip((t - self.t0) / self.dur, 0.0, 1.0)
-        pos = self.points.copy()
         visible = p > 0
+        np.copyto(out, self.points)
 
-        scale = np.ones_like(p)
-        grow = self.kind == Kind.GROW
-        pop = self.kind == Kind.POP
-        scale[grow] = _ease_out_cubic(p[grow])
-        scale[pop] = _ease_out_back(p[pop])
-        scaled = grow | pop
-        pos[scaled] = self.anchor[scaled] + (pos[scaled] - self.anchor[scaled]) * scale[scaled, None]
+        moving = np.flatnonzero(visible & (p < 1))
+        kinds = self.kind[moving]
+        for kind, ease in ((Kind.GROW, _ease_out_cubic), (Kind.POP, _ease_out_back)):
+            i = moving[kinds == kind]
+            scale = ease(p[i])[:, None]
+            out[i] = self.anchor[i] + (self.points[i] - self.anchor[i]) * scale
+        i = moving[kinds == Kind.DROP]
+        out[i, 1] += self.DROP_HEIGHT * (1 - _ease_out_bounce(p[i]))
 
-        drop = self.kind == Kind.DROP
-        pos[drop, 1] += self.DROP_HEIGHT * (1 - _ease_out_bounce(p[drop]))
-
-        reveal = self.kind == Kind.REVEAL
-        visible[reveal] &= self.param[reveal] <= p[reveal]
-        return pos, visible
+        r = self._reveal
+        visible[r] &= self.param[r] <= p[r]
+        return visible
 
 
 class Snow:
     """Flakes falling inside a cylinder around the tree; wraps vertically."""
 
-    GLYPHS = np.array([0, 1, 2])  # indexes into renderer.FIXED_GLYPHS
+    GLYPHS = np.array([0, 1, 2])  # indexes into raster.FIXED_GLYPHS
 
     def __init__(self, rng: np.random.Generator, n: int = 450, radius: float = 3.2,
                  bottom: float = -0.6, height: float = 4.2) -> None:
@@ -195,8 +210,14 @@ class Scene:
         self._build_ribbon(rng)
         self._build_gifts(rng)
         self._build_ornaments(rng)
-        self.cloud.finalize()
         self.snow = Snow(rng)
+        n = len(self.snow.glyph)
+        self._snow = self.cloud.add(
+            self.snow.positions(0.0), np.tile([0.0, 0.0, -1.0], (n, 1)), SNOW,
+            t0=-np.inf, dur=1.0, kind=Kind.STATIC, spec=0.0, emissive=0.9, glyph=self.snow.glyph,
+        )
+        self.cloud.finalize()
+        self._pos = np.empty_like(self.cloud.points)
 
     # --- builders -----------------------------------------------------------
     def _build_tree(self, rng: np.random.Generator) -> None:
@@ -295,14 +316,7 @@ class Scene:
     # --- per-frame ------------------------------------------------------------
     def frame(self, t: float) -> Frame:
         c = self.cloud
-        pos, visible = c.evaluate(t)
-        snow = self.snow.positions(t)
-        ns = len(snow)
-        return Frame(
-            points=np.concatenate([pos[visible], snow]),
-            normals=np.concatenate([c.normals[visible], np.tile([0.0, 0.0, -1.0], (ns, 1))]),
-            colors=np.concatenate([c.colors[visible], np.tile(SNOW, (ns, 1))]),
-            spec=np.concatenate([c.spec[visible], np.zeros(ns)]),
-            emissive=np.concatenate([c.emissive[visible], np.full(ns, 0.9)]),
-            glyph=np.concatenate([np.full(int(visible.sum()), -1), self.snow.glyph]),
-        )
+        visible = c.evaluate(t, out=self._pos)
+        self._pos[self._snow] = self.snow.positions(t)
+        return Frame(points=self._pos, visible=visible, normals=c.normals, colors=c.colors,
+                     spec=c.spec, emissive=c.emissive, glyph=c.glyph)
