@@ -7,7 +7,7 @@ visibility mask for a given time.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 
 import numpy as np
@@ -50,6 +50,16 @@ def ease_out_bounce(p: Array) -> Array:
 
 
 @dataclass
+class Glow:
+    """A light source the rasterizer blooms in screen space (after the z-buffer)."""
+
+    center: Array      # world position
+    radius: float      # world units at which the halo has mostly faded
+    color: Array       # RGB
+    strength: float    # 0 = off, 1 = full
+
+
+@dataclass
 class Frame:
     """Everything the rasterizer needs for one moment in time.
 
@@ -65,6 +75,7 @@ class Frame:
     spec: Array
     emissive: Array
     glyph: Array  # -1 = shade normally, otherwise an index into raster.FIXED_GLYPHS
+    glows: list[Glow] = field(default_factory=list)
 
 
 class PointCloud:

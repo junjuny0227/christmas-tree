@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .cloud import Frame
+from .cloud import Frame, Glow
 
 RAMP = ":=+*oxa%#&@"          # dark -> bright; dense glyphs so shadow != gap
 FIXED_GLYPHS = ".*'"           # glyphs callers can force (e.g. snow)
@@ -79,15 +79,54 @@ class Rasterizer:
         glyph, color = shade(fg_idx)
         _, bg_color = shade(bg_idx)
 
-        glyph_grid = np.zeros(size, dtype=np.uint8)
-        color_grid = np.zeros((size, 3), dtype=np.uint8)
-        bg_grid = np.zeros((size, 3), dtype=np.uint8)
-        glyph_grid[fg_cell] = glyph
-        color_grid[fg_cell] = color.astype(np.uint8)
-        bg_grid[bg_cell] = (bg_color * BG_TINT).astype(np.uint8)
         shape = (self.rows, self.cols)
-        return Grid(glyph_grid.reshape(shape), color_grid.reshape(*shape, 3),
-                    bg_grid.reshape(*shape, 3))
+        glyph_grid = np.zeros(size, dtype=np.uint8)
+        color_grid = np.zeros((size, 3))
+        bg_grid = np.zeros((size, 3))
+        glyph_grid[fg_cell] = glyph
+        color_grid[fg_cell] = color
+        bg_grid[bg_cell] = bg_color * BG_TINT
+        glyph_grid, color_grid, bg_grid = (
+            glyph_grid.reshape(shape), color_grid.reshape(*shape, 3), bg_grid.reshape(*shape, 3))
+        for glow in frame.glows:
+            self._bloom(glow, rot, cam, glyph_grid, color_grid, bg_grid)
+        return Grid(glyph_grid, np.clip(color_grid, 0, 255).astype(np.uint8),
+                    np.clip(bg_grid, 0, 255).astype(np.uint8))
+
+    def _bloom(self, glow: Glow, rot: np.ndarray, cam: Camera,
+               glyph: np.ndarray, color: np.ndarray, bg: np.ndarray) -> None:
+        """Additive halo around a light, drawn over the scene like a lens bloom."""
+        if glow.strength <= 0:
+            return
+        v = (glow.center - cam.target) @ rot.T
+        z = v[2] + cam.distance
+        if z <= 0.1:
+            return
+        f = cam.focal * self.rows
+        cx = self.cols / 2 + v[0] * f * self.cell_aspect / z
+        cy = self.rows / 2 - v[1] * f / z
+        reach = glow.radius * f / z  # halo radius in rows
+
+        # only touch the halo's bounding box
+        r0, r1 = max(int(cy - reach), 0), min(int(cy + reach) + 1, self.rows)
+        c0 = max(int(cx - reach * self.cell_aspect), 0)
+        c1 = min(int(cx + reach * self.cell_aspect) + 1, self.cols)
+        if r0 >= r1 or c0 >= c1:
+            return
+        rows, cols = np.mgrid[r0:r1, c0:c1]
+        dy = rows + 0.5 - cy
+        dx = (cols + 0.5 - cx) / self.cell_aspect  # in row units, so the halo is round
+        d = np.hypot(dx, dy) / reach
+        falloff = glow.strength * np.clip(1 - d, 0, 1) ** 2.2  # (h, w)
+
+        light = glow.color * falloff[..., None]
+        bg[r0:r1, c0:c1] += light * 0.75
+        color[r0:r1, c0:c1] += light * 0.6
+        # empty cells inside the halo get faint glyphs so the light reads as ASCII too
+        box = glyph[r0:r1, c0:c1]
+        empty = (box == 0) & (falloff > 0.12)
+        box[empty] = 1 + np.minimum((falloff[empty] * 6).astype(np.int64), 3)
+        color[r0:r1, c0:c1][empty] = light[empty] * 1.6
 
 
 def _nearest(cell: np.ndarray, depth: np.ndarray, index: np.ndarray, size: int):

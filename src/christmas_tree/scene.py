@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import geometry as g
-from .cloud import Frame, Kind, PointCloud
+from .cloud import Frame, Glow, Kind, PointCloud
 
 Array = np.ndarray
 
@@ -35,6 +35,7 @@ TREE_INSIDE = np.array([10, 55, 25])
 TRUNK = np.array([120, 70, 35])
 RIBBON = np.array([230, 35, 45])
 STAR = np.array([255, 205, 60])
+STAR_GLOW = np.array([255, 190, 80])
 RUG_LIGHT = np.array([232, 232, 240])
 RUG_DARK = np.array([165, 170, 188])
 SNOW = np.array([235, 240, 255])
@@ -277,7 +278,13 @@ class Scene:
         twinkle = 0.5 + 0.5 * np.sin(t * self._light_speed + self._light_phase)
         self._emissive[self._lights] = 0.35 + 0.65 * twinkle**2
         return Frame(points=self._pos, visible=visible, normals=c.normals, colors=c.colors,
-                     spec=c.spec, emissive=self._emissive, glyph=c.glyph)
+                     spec=c.spec, emissive=self._emissive, glyph=c.glyph,
+                     glows=[self._star_glow(t)])
+
+    def _star_glow(self, t: float) -> Glow:
+        fade_in = np.clip((t - STAR_T0) / 0.8, 0.0, 1.0)
+        pulse = 0.82 + 0.18 * np.sin(t * 2.2)
+        return Glow(self._star_center, radius=0.65, color=STAR_GLOW, strength=fade_in * pulse)
 
     def _face_star(self, yaw: float) -> None:
         # the camera applies rot_y(yaw); undoing it keeps the star square-on.
