@@ -195,6 +195,7 @@ class Scene:
                 # same footprint as the box it replaces, face turned away from the trunk
                 points, normals, colors = kitty.hello_kitty(rng, scale=0.62 + 0.8 * size[1])
                 spin = np.pi / 2 - angle
+                dist += 0.12  # stand clear of the lowest branches
             offset = np.array([np.cos(angle) * dist, GROUND_Y, np.sin(angle) * dist])
             points = g.rot_y(points, spin) + offset
             normals = g.rot_y(normals, spin)

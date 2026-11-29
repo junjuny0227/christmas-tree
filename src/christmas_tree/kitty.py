@@ -79,7 +79,12 @@ def hello_kitty(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Ar
 
 
 def _face_colors(local: Array) -> Array:
-    """Paint eyes, nose and whiskers onto the head (``local`` = offset from centre)."""
+    """Paint eyes and nose onto the head (``local`` = offset from centre).
+
+    Features are sized to 1-2 character cells at the default camera distance.
+    Whiskers are deliberately left out: any line is at least one cell thick at
+    this resolution, so they rendered as black bars across the face.
+    """
     x, y, z = local[:, 0], local[:, 1], local[:, 2]
     colors = np.tile(WHITE, (len(local), 1)).astype(float)
     front = z > HEAD_R[2] * 0.25
@@ -87,16 +92,9 @@ def _face_colors(local: Array) -> Array:
     def oval(cx: float, cy: float, rx: float, ry: float) -> Array:
         return front & (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1)
 
-    eyes = oval(-0.08, 0.0, 0.024, 0.034) | oval(0.08, 0.0, 0.024, 0.034)
-    nose = oval(0.0, -0.035, 0.026, 0.018)
-
-    whiskers = np.zeros(len(local), dtype=bool)
-    ax = np.abs(x)
-    for y0, slope in ((-0.01, 0.18), (-0.035, 0.0), (-0.06, -0.18)):
-        line_y = y0 + slope * (ax - 0.13)
-        whiskers |= (ax > 0.13) & (ax < 0.215) & (np.abs(y - line_y) < 0.008) & (z > 0)
-
-    colors[whiskers | eyes] = BLACK
+    eyes = oval(-0.09, -0.005, 0.014, 0.022) | oval(0.09, -0.005, 0.014, 0.022)
+    nose = oval(0.0, -0.04, 0.02, 0.014)
+    colors[eyes] = BLACK
     colors[nose] = NOSE
     return colors
 
