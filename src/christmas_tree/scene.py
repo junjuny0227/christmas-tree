@@ -78,12 +78,17 @@ TOPPERS = {
 
 
 class Snow:
-    """Flakes falling inside a cylinder around the tree; wraps vertically."""
+    """Flakes falling inside a cylinder around the tree; wraps vertically.
+
+    The cylinder is wide and tall enough to fill a widescreen view edge to
+    edge at the orbit camera's distance (it also contains the camera, so some
+    flakes drift right past the lens).
+    """
 
     GLYPHS = np.array([0, 1, 2])  # indexes into raster.FIXED_GLYPHS
 
-    def __init__(self, rng: np.random.Generator, n: int = 1100, radius: float = 3.0,
-                 bottom: float = -0.8, height: float = 4.4) -> None:
+    def __init__(self, rng: np.random.Generator, n: int = 9000, radius: float = 9.0,
+                 bottom: float = -3.5, height: float = 10.0) -> None:
         r = radius * np.sqrt(rng.random(n))
         theta = rng.random(n) * 2 * np.pi
         self.x, self.z = r * np.cos(theta), r * np.sin(theta)

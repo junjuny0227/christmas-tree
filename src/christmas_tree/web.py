@@ -22,6 +22,10 @@ class WebView:
         self.stage = Stage()
         self.rasterizer = Rasterizer(cols, rows, cell_aspect)
 
+    def resize(self, cols: int, rows: int, cell_aspect: float) -> None:
+        """Match a new viewport; the scenes are kept, only the grid changes."""
+        self.rasterizer = Rasterizer(cols, rows, cell_aspect)
+
     def key(self, char: str) -> bool:
         """Forward a typed character (easter egg); True if the theme switched."""
         return self.stage.key(char)

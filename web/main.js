@@ -18,12 +18,23 @@ async function loadPython() {
   return pyodide.pyimport("christmas_tree.web");
 }
 
-// Grid size and font size come from christmas_tree/display.py (shared with the desktop app).
-function setupCanvas(cols, rows, fontSize) {
+// The grid follows the viewport's aspect ratio so the canvas (and the snow)
+// fill the screen edge to edge. The shorter side always spans `baseRows` rows
+// (christmas_tree/display.py); the rasterizer measures its focal length against
+// that side too, so the tree is the same size on every screen shape.
+function setupCanvas(baseRows, fontSize) {
   const font = `bold ${fontSize}px ${FONT_FAMILY}`;
   ctx.font = font;
   const cellW = Math.ceil(ctx.measureText("@").width);
   const cellH = Math.round(fontSize * 1.25);
+  const aspect = window.innerWidth / window.innerHeight;
+  const rowsPerCol = cellW / cellH;
+  let rows = baseRows;
+  let cols = Math.round((rows * aspect) / rowsPerCol);
+  if (aspect < 1) {
+    cols = Math.round(baseRows / rowsPerCol);
+    rows = Math.round((cols * rowsPerCol) / aspect);
+  }
   // 2x is already crisp for 8px glyphs; 3x phones would triple the fill cost
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = cols * cellW * dpr;
@@ -56,9 +67,19 @@ function draw(cells, glyphs, layout) {
 
 async function main() {
   const web = await loadPython();
-  const layout = setupCanvas(web.display.COLS, web.display.ROWS, web.display.FONT_SIZE);
+  const { ROWS: rows, FONT_SIZE: fontSize } = web.display;
+  let layout = setupCanvas(rows, fontSize);
   const view = web.WebView(layout.cols, layout.rows, layout.cellH / layout.cellW);
   const glyphs = web.GLYPHS;
+
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      layout = setupCanvas(rows, fontSize);
+      view.resize(layout.cols, layout.rows, layout.cellH / layout.cellW);
+    }, 150);
+  });
 
   let t = 0;
   let paused = false;

@@ -39,7 +39,7 @@ class Camera:
     distance: float
     yaw: float
     pitch: float
-    focal: float  # in units of the image height
+    focal: float  # in units of the image's shorter side
 
 
 @dataclass
@@ -53,12 +53,15 @@ class Rasterizer:
     def __init__(self, cols: int, rows: int, cell_aspect: float) -> None:
         """``cell_aspect`` is a character cell's height / width in pixels."""
         self.cols, self.rows, self.cell_aspect = cols, rows, cell_aspect
+        # focal length in rows, measured against the shorter side of the image:
+        # landscape grids keep the tree's height, portrait ones fit its width
+        self._focal_rows = min(rows, cols / cell_aspect)
 
     def rasterize(self, frame: Frame, cam: Camera) -> Grid:
         rot = _rotation(cam.yaw, cam.pitch)
         v = (frame.points - cam.target) @ rot.T
         z = v[:, 2] + cam.distance
-        f = cam.focal * self.rows  # focal length measured in rows
+        f = cam.focal * self._focal_rows
         with np.errstate(divide="ignore", invalid="ignore"):
             cx = self.cols / 2 + v[:, 0] * f * self.cell_aspect / z
             cy = self.rows / 2 - v[:, 1] * f / z
@@ -102,7 +105,7 @@ class Rasterizer:
         z = v[2] + cam.distance
         if z <= 0.1:
             return
-        f = cam.focal * self.rows
+        f = cam.focal * self._focal_rows
         cx = self.cols / 2 + v[0] * f * self.cell_aspect / z
         cy = self.rows / 2 - v[1] * f / z
         reach = glow.radius * f / z  # halo radius in rows
