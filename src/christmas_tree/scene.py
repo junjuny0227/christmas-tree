@@ -24,9 +24,9 @@ LIGHTS_SPAN = 1.2
 
 # --- shape constants --------------------------------------------------------
 GROUND_Y = 0.0
-TRUNK_TOP = 0.62  # lowest branches; high enough to show the trunk under them
+TRUNK_TOP = 0.42  # lowest branches; high enough to show the trunk under them
 TRUNK_R = 0.14
-TREE_TOP = 2.12
+TREE_TOP = 2.02
 TREE_BASE_R = 0.88
 TREE_TIERS = 6
 RUG_R = 1.15
