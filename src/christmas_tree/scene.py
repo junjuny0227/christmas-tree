@@ -222,7 +222,7 @@ class Scene:
                            kind=Kind.DROP, spec=0.35)
 
     def _build_ornaments(self, rng: np.random.Generator) -> None:
-        count = 56
+        count = 30
         s = (np.arange(count) + 0.5) / count
         u_top = 0.05 + 0.9 * np.sqrt(s)  # area-uniform down the cone, top first
         theta = np.arange(count) * np.pi * (3 - np.sqrt(5)) * 2.3 + rng.normal(0, 0.15, count)
