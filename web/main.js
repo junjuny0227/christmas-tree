@@ -58,6 +58,12 @@ async function main() {
     if (e.code === "Space") paused = !paused;
     if (e.code === "KeyR") t = 0;
   });
+  // touch devices have no keyboard: tap pauses, double tap restarts
+  canvas.addEventListener("click", () => { paused = !paused; });
+  canvas.addEventListener("dblclick", () => { t = 0; paused = false; });
+  const hint = matchMedia("(pointer: coarse)").matches
+    ? "탭 일시정지 · 더블탭 처음부터"
+    : "Space 일시정지 · R 처음부터";
 
   function tick(now) {
     const dt = Math.min((now - last) / 1000, 0.1); // don't jump after a hidden tab
@@ -73,7 +79,7 @@ async function main() {
       buffer.release();
       packed.destroy();
     }
-    status.textContent = `t=${t.toFixed(1)}s  ${fps.toFixed(0)} fps   Space 일시정지 · R 처음부터`;
+    status.textContent = `t=${t.toFixed(1)}s  ${fps.toFixed(0)} fps   ${hint}`;
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
