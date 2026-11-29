@@ -184,7 +184,10 @@ class Scene:
         else:
             points, normals, colors = TOPPERS[style](rng)
         self._star_local, self._star_normals = points, normals
-        self._star_center = np.array([0.0, TREE_TOP + 0.13, 0.0])
+        # Height is tuned against the character grid: the star's arm edges are
+        # nearly horizontal, and half a row higher they alias into a notch at
+        # the shoulders. Re-check the star after changing TREE_TOP or the camera.
+        self._star_center = np.array([0.0, TREE_TOP + 0.08, 0.0])
         self._star = self.cloud.add(points + self._star_center, normals, colors, t0=STAR_T0,
                                     dur=0.6, kind=Kind.POP, spec=0.7,
                                     emissive=self.theme.topper_emissive)
