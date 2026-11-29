@@ -17,6 +17,7 @@ BLACK = np.array([25, 20, 25])
 NOSE = np.array([255, 205, 40])
 BOW = np.array([235, 30, 60])
 BOW_KNOT = np.array([200, 20, 50])
+BOW_FOLD = np.array([150, 10, 40])
 OVERALLS = np.array([70, 120, 230])
 SHIRT = np.array([235, 30, 60])
 
@@ -29,18 +30,48 @@ HEAD_Y = BODY_Y + BODY_R[1] + HEAD_R[1] * 0.8
 
 def bow(rng: np.random.Generator, size: float = 1.0, n: int = 2600,
         depth: float = 1.0) -> tuple[Array, Array, Array]:
-    """Kitty's bow: two lobes and a knot, centred on the origin, facing +z."""
-    lobe = np.array([0.075, 0.06, 0.04 * depth]) * size
-    parts = [
-        g.ellipsoid((-0.07 * size, 0.0, 0.0), lobe, n * 2 // 5, rng),
-        g.ellipsoid((0.07 * size, 0.0, 0.0), lobe, n * 2 // 5, rng),
-        g.ellipsoid((0.0, 0.0, 0.01 * size), np.array([0.035, 0.035, 0.03 * depth]) * size,
-                    n // 5, rng),
-    ]
-    points = np.concatenate([p for p, _ in parts])
-    normals = np.concatenate([nrm for _, nrm in parts])
-    colors = np.concatenate([np.tile(BOW, (len(parts[0][0]) * 2, 1)),
-                             np.tile(BOW_KNOT, (len(parts[2][0]), 1))])
+    """A ribbon bow, centred on the origin, facing +z.
+
+    Drawn as a 2D silhouette (two flared wings, a knot, two notched tails),
+    extruded to a thin slab. Normals are bent like a puffy pillow so the
+    wings shade from a bright middle to darker folds instead of looking flat.
+    """
+    W, H = 0.15, 0.08          # half width of a wing / half height at its outer end
+    KNOT_X, KNOT_Y = 0.028, 0.034
+    xy = (rng.random((n * 4, 2)) * 2 - 1) * np.array([W, H + 0.12]) - np.array([0.0, 0.06])
+    x, y = xy[:, 0], xy[:, 1]
+    ax = np.abs(x)
+
+    # wings: narrow at the knot, flaring out, with a rounded outer end
+    flare = np.clip((ax - KNOT_X) / (W - KNOT_X), 0, 1)
+    half_h = H * (0.32 + 0.68 * flare**0.6)
+    round_end = ((ax - (W - H)) / H) ** 2 + (y / H) ** 2 < 1
+    wing = (ax > KNOT_X * 0.6) & (np.abs(y) < half_h) & ((ax < W - H) | round_end)
+    knot = (x / KNOT_X) ** 2 + (y / KNOT_Y) ** 2 < 1
+    # tails: two strips hanging down and outwards from the knot, notched ends
+    tail = np.zeros(len(xy), dtype=bool)
+    for side in (-1, 1):
+        along = -y  # 0 at the knot, grows downwards
+        centre_x = side * (0.012 + along * 0.45)
+        notch = 0.012 * (1 - np.abs(x - centre_x) / 0.02)
+        tail |= (along > 0.01) & (along < 0.12 - notch) & (np.abs(x - centre_x) < 0.02)
+
+    fold = wing & ~knot & (flare < 0.22)  # pinched fabric next to the knot
+    keep = (wing | knot | tail)
+    x, y, knot, tail, fold = (a[keep][:n] for a in (x, y, knot, tail, fold))
+
+    # pillow normals: wings bulge around their middle, the knot around its own centre
+    wing_cx = np.sign(x) * (W * 0.55)
+    bulge_x = np.where(knot, x / KNOT_X, (x - wing_cx) / (W * 0.5))
+    bulge_y = np.where(knot, y / KNOT_Y, y / H)
+    side = np.where(rng.random(len(x)) < 0.5, -1.0, 1.0)
+    normals = np.stack([bulge_x * 0.55, bulge_y * 0.55, side], axis=1)
+    normals[tail] = np.stack([np.zeros(tail.sum()), np.zeros(tail.sum()), side[tail]], axis=1)
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+
+    points = np.stack([x, y, side * 0.012 * depth + knot * 0.006], axis=1) * size
+    colors = np.where((knot | tail)[:, None], BOW_KNOT, BOW).astype(float)
+    colors[fold] = BOW_FOLD
     return points, normals, colors
 
 
