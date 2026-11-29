@@ -6,7 +6,7 @@ ASCII 문자로 그리는 3D 크리스마스 트리 애니메이션 (numpy + pyg
 ```sh
 uv run christmas-tree                                  # 창 띄우기 (Space 일시정지, R 처음부터, Esc 종료)
 uv run christmas-tree --snapshot out.png --at 13.5     # 특정 시각 한 프레임만 PNG로 저장
-uv run christmas-tree --cols 140 --rows 60 --font-size 13   # 창 크기 조절
+uv run christmas-tree --cols 160 --rows 80 --font-size 8    # 창 크기 조절 (기본값: display.py)
 ```
 
 ## 웹 버전
@@ -25,9 +25,11 @@ python3 scripts/build_web.py --serve   # site/ 빌드 후 http://localhost:8000
 | 파일 | 역할 |
 |---|---|
 | `geometry.py` | 점 구름 샘플러 (구, 원판, 원기둥, 상자 면, 별) |
-| `scene.py` | 트리·러그·별·리본·선물·오너먼트·눈 조립과 등장 타임라인 |
+| `cloud.py` | 점 구름 + 등장 애니메이션(성장·튀어나오기·낙하·그려지기) |
+| `scene.py` | 트리·러그·별·리본·선물·오너먼트·조명·눈 조립과 등장 타임라인 |
 | `camera.py` | 카메라 경로 (다가오기 → 회전) |
-| `raster.py` | 투영 → 셀 z-buffer → 셰이딩 → 문자/색 그리드 (numpy만 사용) |
+| `display.py` | 기본 문자 그리드 크기·폰트 크기 (데스크톱·웹 공용) |
+| `raster.py` | 투영 → 셀 z-buffer → 셰이딩 → 문자/글자색/배경색 그리드 (numpy만 사용) |
 | `pygame_renderer.py` | 그리드를 글리프 아틀라스로 이미지 합성 (데스크톱) |
 | `app.py` | pygame 루프, CLI |
 | `web.py` + `web/` | Pyodide 진입점, canvas 그리기 (웹) |
