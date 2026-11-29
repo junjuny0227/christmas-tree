@@ -73,7 +73,7 @@ TOPPERS = {
     # local +x is screen right, a camera-facing figure's is screen left, so the
     # tilt sign flips.
     "bow": lambda rng: kitty.bow(rng, size=2.0, n=5000, depth=0.6, tilt=-0.25),
-    "usagi": lambda rng: usagi.badge(rng, size=0.8, n=6000),
+    "usagi": lambda rng: usagi.badge(rng, size=0.75, n=7000),
 }
 
 
@@ -140,7 +140,7 @@ class Scene:
         mix = np.clip(0.55 * depth + 0.35 * tier_edge ** 3 + 0.25 * rng.random(n) - 0.1, 0, 1)
         colors = th.tree_dark + (th.tree_light - th.tree_dark) * mix[:, None]
         self.cloud.add(points, normals, colors, t0=TREE_T0, dur=1.6, kind=Kind.GROW,
-                       anchor=anchor, spec=0.12)
+                       anchor=anchor, spec=0.12, emissive=th.tree_emissive)
 
         # dark interior so gaps between needles read as shadow, not background
         n = 12000
@@ -158,10 +158,16 @@ class Scene:
     def _build_rug(self, rng: np.random.Generator) -> None:
         points, normals = g.disk(RUG_R, 20000, rng, y=GROUND_Y - 0.005)
         dist = np.hypot(points[:, 0], points[:, 2])
-        ring = (dist // 0.13 % 2 == 1) | (dist > RUG_R - 0.06)
-        colors = np.where(ring[:, None], self.theme.rug_dark, self.theme.rug_light)
+        th = self.theme
+        if th.rug_pattern == "gingham":
+            # stripes both ways; where they cross the colour is darkest
+            bands = (points[:, 0] // 0.14 % 2) + (points[:, 2] // 0.14 % 2)
+            colors = th.rug_light + (th.rug_dark - th.rug_light) * (bands[:, None] / 2)
+        else:
+            ring = (dist // 0.13 % 2 == 1) | (dist > RUG_R - 0.06)
+            colors = np.where(ring[:, None], th.rug_dark, th.rug_light)
         self.cloud.add(points, normals, colors, t0=RUG_T0, dur=0.7, kind=Kind.GROW,
-                       anchor=(0.0, GROUND_Y, 0.0), spec=0.05)
+                       anchor=(0.0, GROUND_Y, 0.0), spec=0.05, emissive=th.rug_emissive)
 
     def _build_star(self, rng: np.random.Generator) -> None:
         # a flat topper that Scene.frame turns towards the camera (billboard)
@@ -274,7 +280,7 @@ class Scene:
         self._emissive[self._lights] = 0.35 + 0.65 * twinkle**2
         return Frame(points=self._pos, visible=visible, normals=c.normals, colors=c.colors,
                      spec=c.spec, emissive=self._emissive, glyph=c.glyph,
-                     glows=[self._star_glow(t)])
+                     glows=[self._star_glow(t)], bg_tint=self.theme.bg_tint)
 
     def _star_glow(self, t: float) -> Glow:
         fade_in = np.clip((t - STAR_T0) / 0.8, 0.0, 1.0)

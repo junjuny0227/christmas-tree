@@ -1,8 +1,10 @@
-"""Usagi (the yellow rabbit from Chiikawa) as point clouds, for the ``usagi`` theme.
+"""Usagi (the rabbit from Chiikawa) as point clouds, for the ``usagi`` theme.
 
-Local frame as in :mod:`kitty`: standing on y=0, centred on x/z, face
-looking towards +z. Face details are sized to whole character cells (small
-dot eyes, pink blush ovals); thin lines such as her eyebrows are left out
+Modelled on the official art: one round cream-coloured blob (head and body
+are a single shape), two thin ears standing close together with pink
+insides, tiny stub arms and feet, small dot eyes and pink blush low on the
+face. Local frame as in :mod:`kitty`: standing on y=0, centred on x/z, face
+looking towards +z. Thin line details (eyebrow arcs, mouth) are left out
 because they would render as cell-thick bars.
 """
 
@@ -14,43 +16,41 @@ from . import geometry as g
 
 Array = np.ndarray
 
-FUR = np.array([250, 215, 105])
-FUR_LIGHT = np.array([255, 238, 175])
-EYE = np.array([30, 25, 20])
-BLUSH = np.array([255, 135, 160])
-TAIL = np.array([255, 255, 245])
+FUR = np.array([255, 236, 196])     # pale cream
+EAR_INSIDE = np.array([255, 165, 180])
+EYE = np.array([35, 25, 25])
+BLUSH = np.array([255, 150, 165])
 
-HEAD_R = np.array([0.17, 0.145, 0.15])
-BODY_R = np.array([0.13, 0.115, 0.115])
-BODY_Y = 0.115
-HEAD_Y = BODY_Y + BODY_R[1] + HEAD_R[1] * 0.55
-EAR_R = np.array([0.036, 0.135, 0.03])
+BLOB_R = np.array([0.2, 0.215, 0.18])
+BLOB_Y = BLOB_R[1] + 0.02               # resting on its stub feet
+EAR_R = np.array([0.03, 0.13, 0.024])
+EAR_X = 0.058                           # close together, with a gap one cell wide
+EAR_Y = BLOB_Y + BLOB_R[1] * 0.92 + EAR_R[1] * 0.85
+
+# face features relative to the blob centre: (x, y, rx, ry). A character cell
+# is about twice as tall as it is wide, so round eyes need rx > ry here.
+EYES = [(-0.065, 0.025, 0.021, 0.017), (0.065, 0.025, 0.021, 0.017)]
+CHEEKS = [(-0.125, -0.012, 0.034, 0.02), (0.125, -0.012, 0.034, 0.02)]
 
 
 def figure(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Array, Array]:
-    """Chubby round body, round head with face, tall upright ears and a pom-pom tail."""
     pieces: list[tuple[Array, Array, Array]] = []
 
-    body, body_n = g.ellipsoid((0.0, BODY_Y, 0.0), BODY_R, 3200, rng)
-    belly = (body[:, 2] > BODY_R[2] * 0.45) & (body[:, 1] < BODY_Y + BODY_R[1] * 0.4)
-    pieces.append((body, body_n, np.where(belly[:, None], FUR_LIGHT, FUR)))
+    centre = np.array([0.0, BLOB_Y, 0.0])
+    blob, blob_n = g.ellipsoid(centre, BLOB_R, 11000, rng)
+    # slightly pear-shaped: a touch wider towards the bottom
+    blob[:, 0] *= 1 + 0.06 * np.clip(-(blob[:, 1] - BLOB_Y) / BLOB_R[1], 0, 1)
+    pieces.append((blob, blob_n, _face_colors(blob - centre, feature_scale=1.3)))
 
-    for side in (-1, 1):  # stubby arms
-        arm, arm_n = g.ellipsoid((side * 0.12, BODY_Y + 0.03, 0.03), (0.04, 0.03, 0.035), 300, rng)
-        pieces.append((arm, arm_n, np.tile(FUR, (len(arm), 1))))
+    for side in (-1, 1):
+        arm, arm_n = g.ellipsoid((side * 0.205, BLOB_Y - 0.03, 0.02), (0.04, 0.025, 0.03), 300, rng)
+        foot, foot_n = g.ellipsoid((side * 0.06, 0.02, 0.06), (0.04, 0.025, 0.045), 300, rng)
+        pieces += [(arm, arm_n, np.tile(FUR, (len(arm), 1))),
+                   (foot, foot_n, np.tile(FUR, (len(foot), 1)))]
 
-    tail, tail_n = g.ellipsoid((0.0, BODY_Y - 0.02, -BODY_R[2]), (0.045, 0.045, 0.04), 400, rng)
-    pieces.append((tail, tail_n, np.tile(TAIL, (len(tail), 1))))
-
-    head_c = np.array([0.0, HEAD_Y, 0.0])
-    head, head_n = g.ellipsoid(head_c, HEAD_R, 7500, rng)
-    pieces.append((head, head_n, _face_colors(head - head_c)))
-
-    for side in (-1, 1):  # tall ears, standing straight up, leaning out a touch
-        ear, ear_n = g.ellipsoid((0.0, 0.0, 0.0), EAR_R, 1400, rng)
-        tilt = -side * 0.12
-        ear = g.rot_z(ear, tilt) + head_c + np.array([side * 0.07, HEAD_R[1] + EAR_R[1] * 0.8, 0.0])
-        pieces.append((ear, g.rot_z(ear_n, tilt), np.tile(FUR, (len(ear), 1))))
+        ear_c = np.array([side * EAR_X, EAR_Y, 0.0])
+        ear, ear_n = g.ellipsoid(ear_c, EAR_R, 1300, rng)
+        pieces.append((ear, ear_n, _ear_colors(ear - ear_c)))
 
     points = np.concatenate([p for p, _, _ in pieces]) * scale
     normals = np.concatenate([n for _, n, _ in pieces])
@@ -58,53 +58,58 @@ def figure(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Array, 
     return points, normals, colors
 
 
-def badge(rng: np.random.Generator, size: float = 1.0, n: int = 6000) -> tuple[Array, Array, Array]:
-    """Flat Usagi face with ears (for the tree top), centred on the face, facing +z.
-
-    A 2D silhouette extruded to a thin slab, like :func:`kitty.bow`, so the
-    scene can billboard it towards the camera.
-    """
-    hx, hy = HEAD_R[0], HEAD_R[1]
-    ex, ey = EAR_R[0] * 1.1, EAR_R[1]
-    box = np.array([hx, hy + ey * 2.1])
-    xy = (rng.random((n * 3, 2)) * 2 - 1) * box
+def badge(rng: np.random.Generator, size: float = 1.0, n: int = 7000) -> tuple[Array, Array, Array]:
+    """Flat front view of Usagi for the tree top: a thin slab facing +z,
+    centred on the blob, with the same silhouette and face as :func:`figure`
+    so the scene can billboard it."""
+    bx, by = BLOB_R[0], BLOB_R[1]
+    ear_cy = EAR_Y - BLOB_Y
+    xy = rng.random((n * 3, 2)) * np.array([2 * bx, by + ear_cy + EAR_R[1]]) - np.array([bx, by])
     x, y = xy[:, 0], xy[:, 1]
-    head = (x / hx) ** 2 + (y / hy) ** 2 < 1
+    body = (x / bx) ** 2 + (y / by) ** 2 < 1
     ears = np.zeros(len(xy), dtype=bool)
     for side in (-1, 1):
-        cx, cy = side * 0.07, hy + ey * 0.8
-        ears |= ((x - cx) / ex) ** 2 + ((y - cy) / ey) ** 2 < 1
-    keep = head | ears
-    x, y, head = x[keep][:n], y[keep][:n], head[keep][:n]
+        ears |= ((x - side * EAR_X) / EAR_R[0]) ** 2 + ((y - ear_cy) / EAR_R[1]) ** 2 < 1
+    keep = body | ears
+    x, y, body = x[keep][:n], y[keep][:n], body[keep][:n]
 
     side = np.where(rng.random(len(x)) < 0.5, -1.0, 1.0)
-    # cushion normals: the face and each ear bulge around their own centres
-    ear_cx = np.sign(x) * 0.07
-    bulge_x = np.where(head, x / hx, (x - ear_cx) / ex)
-    bulge_y = np.where(head, y / hy, (y - (hy + ey * 0.8)) / ey)
-    normals = np.stack([bulge_x * 0.45, bulge_y * 0.45, side], axis=1)
+    # cushion normals so the round face shades softly towards its rim
+    bulge = np.where(body[:, None], np.column_stack([x / bx, y / by]), 0.0)
+    normals = np.column_stack([bulge * 0.5, side])
     normals /= np.linalg.norm(normals, axis=1, keepdims=True)
 
-    points = np.stack([x, y, side * 0.015], axis=1)
-    local = np.stack([x, y, np.full(len(x), HEAD_R[2])], axis=1)  # treat the slab as the face
-    colors = np.where(head[:, None], _face_colors(local, feature_scale=1.7), FUR)
+    face = _face_colors(np.column_stack([x, y, np.full(len(x), BLOB_R[2])]), feature_scale=1.4)
+    ear_local = np.column_stack([x - np.sign(x) * EAR_X, y - ear_cy, np.full(len(x), EAR_R[2])])
+    colors = np.where(body[:, None], face, _ear_colors(ear_local))
+    points = np.column_stack([x, y, side * 0.015])
     return points * size, normals, colors.astype(float)
 
 
 def _face_colors(local: Array, feature_scale: float = 1.0) -> Array:
-    """Dot eyes and pink blush on the front of the head (``local`` = offset from centre).
+    """Eyes and blush on the front of the blob (``local`` = offset from its centre).
 
-    ``feature_scale`` enlarges eyes and blush around their positions, so a
-    smaller head on screen can still show them as whole character cells.
+    ``feature_scale`` enlarges features in place, so a smaller on-screen face
+    can still show them as whole character cells.
     """
     x, y, z = local[:, 0], local[:, 1], local[:, 2]
     colors = np.tile(FUR, (len(local), 1)).astype(float)
-    front = z > HEAD_R[2] * 0.3
+    front = z > BLOB_R[2] * 0.35
 
-    def oval(cx: float, cy: float, rx: float, ry: float) -> Array:
-        rx, ry = rx * feature_scale, ry * feature_scale
-        return front & (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1)
+    def ovals(specs) -> Array:
+        hit = np.zeros(len(local), dtype=bool)
+        for cx, cy, rx, ry in specs:
+            rx, ry = rx * feature_scale, ry * feature_scale
+            hit |= ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1
+        return front & hit
 
-    colors[oval(-0.1, -0.04, 0.03, 0.017) | oval(0.1, -0.04, 0.03, 0.017)] = BLUSH
-    colors[oval(-0.055, 0.0, 0.013, 0.02) | oval(0.055, 0.0, 0.013, 0.02)] = EYE
+    colors[ovals(CHEEKS)] = BLUSH
+    colors[ovals(EYES)] = EYE
     return colors
+
+
+def _ear_colors(local: Array) -> Array:
+    """Pink stripe down the inside (front) of an ear (``local`` = offset from its centre)."""
+    x, y, z = local[:, 0], local[:, 1], local[:, 2]
+    inside = (z > 0) & (np.abs(x) < EAR_R[0] * 0.5) & (np.abs(y) < EAR_R[1] * 0.75)
+    return np.where(inside[:, None], EAR_INSIDE, FUR).astype(float)

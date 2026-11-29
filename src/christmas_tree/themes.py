@@ -35,6 +35,11 @@ class Theme:
     gift_emissive: float   # floor on gift brightness; keeps white figures white
     topper_style: Literal["star", "bow", "usagi"]
     topper_emissive: float
+    rug_pattern: Literal["rings", "gingham"] = "rings"
+    # brightness floors: pastel themes need them, or shading turns pastels muddy
+    tree_emissive: float = 0.0
+    rug_emissive: float = 0.0
+    bg_tint: float = 0.3   # higher = fuller, softer cells (plush look)
 
 
 def _rgb(*values: int) -> Array:
@@ -118,37 +123,42 @@ KITTY = Theme(
 )
 
 USAGI = Theme(
+    # pastel, after the official art: butter-yellow gingham, white stars, pink blush
     name="usagi",
-    # deeper amber than her fur, so the yellow figures stand out from the tree
-    tree_dark=_rgb(165, 90, 15),
-    tree_light=_rgb(225, 155, 40),
-    tree_inside=_rgb(80, 40, 5),
-    trunk=_rgb(130, 80, 40),
-    ribbon=_rgb(255, 135, 165),    # her blush pink
-    topper=_rgb(250, 215, 110),
-    topper_glow=_rgb(200, 160, 60),
-    rug_light=_rgb(140, 205, 100),  # a patch of grass -- weeding is her day job
-    rug_dark=_rgb(85, 160, 70),
-    snow=_rgb(245, 245, 255),
+    tree_dark=_rgb(245, 195, 70),
+    tree_light=_rgb(255, 235, 150),
+    tree_inside=_rgb(150, 110, 40),
+    tree_emissive=0.78,
+    bg_tint=0.55,
+    trunk=_rgb(170, 120, 75),
+    ribbon=_rgb(255, 255, 255),
+    topper=_rgb(255, 236, 196),
+    topper_glow=_rgb(220, 190, 110),
+    # gingham a few shades deeper than her cream fur, so the figures stand out
+    rug_light=_rgb(250, 215, 125),
+    rug_dark=_rgb(240, 195, 100),
+    rug_pattern="gingham",
+    rug_emissive=0.5,
+    snow=_rgb(255, 255, 255),
     ornament_colors=np.array([
-        [255, 135, 165],   # pink
-        [250, 250, 250],   # white
-        [255, 150, 50],    # orange
-        [130, 190, 255],   # sky blue
-        [255, 135, 165],
-        [250, 250, 250],
+        [255, 150, 175],   # blush pink
+        [140, 195, 255],   # pale blue
+        [255, 175, 120],   # peach
+        [255, 150, 175],
+        [140, 195, 255],
+        [200, 165, 255],   # lilac
     ]),
     light_colors=np.array([
-        [255, 245, 220],
-        [255, 245, 220],
-        [255, 170, 190],
-        [190, 230, 255],
+        [255, 255, 240],
+        [255, 255, 240],
+        [255, 235, 150],
+        [255, 190, 200],
     ]),
     gift_colors=CLASSIC.gift_colors,  # unused with gift_style="usagi"
     gift_style="usagi",
-    gift_emissive=0.8,
+    gift_emissive=1.0,
     topper_style="usagi",
-    topper_emissive=0.45,
+    topper_emissive=0.6,
 )
 
 THEMES = {theme.name: theme for theme in (CLASSIC, KITTY, USAGI)}
