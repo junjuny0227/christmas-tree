@@ -22,6 +22,13 @@ def rot_y(points: Array, angle: float) -> Array:
     return points @ rot.T
 
 
+def rot_z(points: Array, angle: float) -> Array:
+    """Rotate in the xy plane (positive = counter-clockwise seen from +z)."""
+    c, s = np.cos(angle), np.sin(angle)
+    rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    return points @ rot.T
+
+
 def sphere(center, radius: float, n: int, rng: np.random.Generator) -> tuple[Array, Array]:
     normals = _normalize(rng.normal(size=(n, 3)))
     return np.asarray(center) + normals * radius, normals

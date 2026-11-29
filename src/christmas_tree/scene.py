@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import geometry as g
-from . import kitty
+from . import kitty, usagi
 from .cloud import Frame, Glow, Kind, PointCloud
 from .themes import CLASSIC, Theme
 
@@ -64,6 +64,17 @@ def _scattered_on_tree(count: int, min_gap: float, rng: np.random.Generator,
     else:
         raise ValueError(f"only {len(keep)} of {count} spots fit with min_gap={min_gap}")
     return u_top[keep], theta[keep]
+
+
+# character builders for themes whose gifts / tree topper are figures
+FIGURES = {"kitty": kitty.hello_kitty, "usagi": usagi.figure}
+TOPPERS = {
+    # Kitty's own bow at the same on-screen angle she wears it: the billboard's
+    # local +x is screen right, a camera-facing figure's is screen left, so the
+    # tilt sign flips.
+    "bow": lambda rng: kitty.bow(rng, size=2.0, n=5000, depth=0.6, tilt=-0.25),
+    "usagi": lambda rng: usagi.badge(rng, size=0.8, n=6000),
+}
 
 
 class Snow:
@@ -154,19 +165,17 @@ class Scene:
 
     def _build_star(self, rng: np.random.Generator) -> None:
         # a flat topper that Scene.frame turns towards the camera (billboard)
-        if self.theme.topper_style == "star":
+        style = self.theme.topper_style
+        if style == "star":
             points, normals = g.star_prism(0.2, 0.085, 0.07, 4000, rng)
-            colors, emissive = self.theme.topper, 0.85
+            colors = self.theme.topper
         else:
-            # the same bow Kitty wears, at the same on-screen angle. The billboard's
-            # local +x is screen right, the figure's (facing the camera) is screen left,
-            # so the tilt sign flips.
-            points, normals, colors = kitty.bow(rng, size=2.0, n=5000, depth=0.6, tilt=-0.25)
-            emissive = 0.35
+            points, normals, colors = TOPPERS[style](rng)
         self._star_local, self._star_normals = points, normals
         self._star_center = np.array([0.0, TREE_TOP + 0.13, 0.0])
         self._star = self.cloud.add(points + self._star_center, normals, colors, t0=STAR_T0,
-                                    dur=0.6, kind=Kind.POP, spec=0.7, emissive=emissive)
+                                    dur=0.6, kind=Kind.POP, spec=0.7,
+                                    emissive=self.theme.topper_emissive)
 
     def _build_ribbon(self, rng: np.random.Generator) -> None:
         n, turns, width = 10000, 4.0, 0.035
@@ -195,8 +204,9 @@ class Scene:
             if self.theme.gift_style == "box":
                 points, normals, colors = self._gift_box(i, size, rng)
             else:
-                # same footprint as the box it replaces, face turned away from the trunk
-                points, normals, colors = kitty.hello_kitty(rng, scale=0.62 + 0.8 * size[1])
+                # a character in place of the box, face turned away from the trunk
+                build = FIGURES[self.theme.gift_style]
+                points, normals, colors = build(rng, scale=0.62 + 0.8 * size[1])
                 spin = np.pi / 2 - angle
                 dist += 0.12  # stand clear of the lowest branches
             offset = np.array([np.cos(angle) * dist, GROUND_Y, np.sin(angle) * dist])

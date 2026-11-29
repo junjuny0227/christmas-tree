@@ -23,7 +23,7 @@ class Theme:
     tree_inside: Array
     trunk: Array
     ribbon: Array
-    topper: Array          # star / bow colour
+    topper: Array          # star colour (shaped toppers carry their own colours)
     topper_glow: Array
     rug_light: Array
     rug_dark: Array
@@ -31,9 +31,10 @@ class Theme:
     ornament_colors: Array
     light_colors: Array
     gift_colors: tuple[tuple[Array, Array], ...]  # (body, band) per gift box
-    gift_style: Literal["box", "kitty"]
+    gift_style: Literal["box", "kitty", "usagi"]
     gift_emissive: float   # floor on gift brightness; keeps white figures white
-    topper_style: Literal["star", "bow"]
+    topper_style: Literal["star", "bow", "usagi"]
+    topper_emissive: float
 
 
 def _rgb(*values: int) -> Array:
@@ -80,6 +81,7 @@ CLASSIC = Theme(
     gift_style="box",
     gift_emissive=0.0,
     topper_style="star",
+    topper_emissive=0.85,
 )
 
 KITTY = Theme(
@@ -112,9 +114,44 @@ KITTY = Theme(
     gift_style="kitty",
     gift_emissive=0.85,
     topper_style="bow",
+    topper_emissive=0.35,
 )
 
-THEMES = {theme.name: theme for theme in (CLASSIC, KITTY)}
+USAGI = Theme(
+    name="usagi",
+    # deeper amber than her fur, so the yellow figures stand out from the tree
+    tree_dark=_rgb(165, 90, 15),
+    tree_light=_rgb(225, 155, 40),
+    tree_inside=_rgb(80, 40, 5),
+    trunk=_rgb(130, 80, 40),
+    ribbon=_rgb(255, 135, 165),    # her blush pink
+    topper=_rgb(250, 215, 110),
+    topper_glow=_rgb(200, 160, 60),
+    rug_light=_rgb(140, 205, 100),  # a patch of grass -- weeding is her day job
+    rug_dark=_rgb(85, 160, 70),
+    snow=_rgb(245, 245, 255),
+    ornament_colors=np.array([
+        [255, 135, 165],   # pink
+        [250, 250, 250],   # white
+        [255, 150, 50],    # orange
+        [130, 190, 255],   # sky blue
+        [255, 135, 165],
+        [250, 250, 250],
+    ]),
+    light_colors=np.array([
+        [255, 245, 220],
+        [255, 245, 220],
+        [255, 170, 190],
+        [190, 230, 255],
+    ]),
+    gift_colors=CLASSIC.gift_colors,  # unused with gift_style="usagi"
+    gift_style="usagi",
+    gift_emissive=0.8,
+    topper_style="usagi",
+    topper_emissive=0.45,
+)
+
+THEMES = {theme.name: theme for theme in (CLASSIC, KITTY, USAGI)}
 
 
 class SecretWord:
@@ -133,15 +170,19 @@ class SecretWord:
 
 
 class ThemeToggle:
-    """Typing ``kitty`` flips between the classic and the Hello Kitty theme."""
+    """Typing a theme's name (``kitty``, ``usagi``) switches to it; typing it again
+    while it is active goes back to the classic theme."""
 
     def __init__(self, theme: Theme = CLASSIC) -> None:
         self.theme = theme
-        self._secret = SecretWord("kitty")
+        self._secrets = [(SecretWord(name), t) for name, t in THEMES.items() if t is not CLASSIC]
 
     def feed(self, char: str) -> bool:
         """Return True when the theme changed."""
-        if not self._secret.feed(char):
+        # feed every word so each keeps tracking its own progress
+        fired = [target for secret, target in self._secrets if secret.feed(char)]
+        if not fired:
             return False
-        self.theme = KITTY if self.theme is CLASSIC else CLASSIC
+        target = fired[0]
+        self.theme = CLASSIC if self.theme is target else target
         return True

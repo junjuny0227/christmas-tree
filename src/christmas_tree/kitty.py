@@ -75,7 +75,7 @@ def bow(rng: np.random.Generator, size: float = 1.0, n: int = 2600,
     colors = np.where(knot[:, None], BOW_KNOT, BOW).astype(float)
     colors[rim] = BOW_OUTLINE
     # Kitty wears it at an angle; positive tilt raises the local +x lobe
-    return _tilt_z(points, tilt), _tilt_z(normals, tilt), colors
+    return g.rot_z(points, tilt), g.rot_z(normals, tilt), colors
 
 
 def hello_kitty(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Array, Array]:
@@ -97,8 +97,8 @@ def hello_kitty(rng: np.random.Generator, scale: float = 1.0) -> tuple[Array, Ar
     for side in (-1, 1):  # rounded triangular ears, tilted outwards
         ear_c = head_c + np.array([side * 0.13, HEAD_R[1] * 0.85, 0.0])
         ear, ear_n = g.ellipsoid((0.0, 0.0, 0.0), (0.06, 0.075, 0.045), 900, rng)
-        ear = _tilt_z(ear, -side * 0.45) + ear_c
-        pieces.append((ear, _tilt_z(ear_n, -side * 0.45), np.tile(WHITE, (len(ear), 1))))
+        ear = g.rot_z(ear, -side * 0.45) + ear_c
+        pieces.append((ear, g.rot_z(ear_n, -side * 0.45), np.tile(WHITE, (len(ear), 1))))
 
     # her bow sits on her left ear, which is the viewer's right. Seen from the
     # front (+z) the viewer's right is local -x.
@@ -131,9 +131,3 @@ def _face_colors(local: Array) -> Array:
     colors[eyes] = BLACK
     colors[nose] = NOSE
     return colors
-
-
-def _tilt_z(points: Array, angle: float) -> Array:
-    c, s = np.cos(angle), np.sin(angle)
-    rot = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
-    return points @ rot.T
