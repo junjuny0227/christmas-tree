@@ -7,7 +7,7 @@ ASCII 문자로 그리는 3D 크리스마스 트리 애니메이션 (numpy + pyg
 uv run christmas-tree                                  # 창 띄우기 (Space 일시정지, R 처음부터, Esc 종료)
 uv run christmas-tree --snapshot out.png --at 13.5     # 특정 시각 한 프레임만 PNG로 저장
 uv run christmas-tree --cols 160 --rows 80 --font-size 8    # 창 크기 조절 (기본값: display.py)
-uv run christmas-tree --theme kitty                     # 이스터에그 테마로 시작 (kitty / usagi)
+uv run christmas-tree --theme kitty                     # 이스터에그 테마로 시작
 ```
 
 ## 이스터에그
@@ -15,7 +15,6 @@ uv run christmas-tree --theme kitty                     # 이스터에그 테마
 창이나 웹 페이지에서 테마 이름을 입력하면 바뀌고, 같은 이름을 다시 입력하면 클래식으로 돌아옵니다.
 
 - `kitty`: 핑크 트리, 선물 대신 헬로키티, 꼭대기는 키티 리본
-- `usagi`: 파스텔 버터옐로 트리, 선물 대신 치이카와 우사기, 꼭대기는 우사기, 노란 깅엄 바닥
 
 ## 웹 버전
 
@@ -37,7 +36,6 @@ python3 scripts/build_web.py --serve   # site/ 빌드 후 http://localhost:8000
 | `scene.py` | 트리·러그·별·리본·선물·오너먼트·조명·눈 조립과 등장 타임라인 (테마를 받아 조립) |
 | `themes.py` | 테마 데이터(색, 선물/꼭대기 장식 종류)와 테마 이름 입력 감지 |
 | `kitty.py` | 헬로키티 피규어와 리본 점 구름 |
-| `usagi.py` | 우사기 피규어와 꼭대기 얼굴 점 구름 |
 | `stage.py` | 현재 테마의 장면 + 이스터에그 전환 (데스크톱·웹 공용) |
 | `camera.py` | 카메라 경로 (다가오기 → 회전) |
 | `display.py` | 기본 문자 그리드 크기·폰트 크기 (데스크톱·웹 공용) |

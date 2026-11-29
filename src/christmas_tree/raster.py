@@ -27,6 +27,9 @@ FIXED_OFFSET = 1 + len(RAMP)
 LIGHT_DIR = np.array([-0.35, 0.55, -0.76])  # camera space, towards the light
 LIGHT_DIR = LIGHT_DIR / np.linalg.norm(LIGHT_DIR)
 AMBIENT = 0.38
+# cell background = glyph colour * BG_TINT, like a terminal background colour;
+# keeps shapes solid when thin glyph strokes leave most of a cell empty
+BG_TINT = 0.3
 SHININESS = 28.0
 
 
@@ -82,9 +85,7 @@ class Rasterizer:
         bg_grid = np.zeros((size, 3))
         glyph_grid[fg_cell] = glyph
         color_grid[fg_cell] = color
-        # cell background = glyph colour * tint, like a terminal background colour;
-        # keeps shapes solid when thin glyph strokes leave most of a cell empty
-        bg_grid[bg_cell] = bg_color * frame.bg_tint
+        bg_grid[bg_cell] = bg_color * BG_TINT
         glyph_grid, color_grid, bg_grid = (
             glyph_grid.reshape(shape), color_grid.reshape(*shape, 3), bg_grid.reshape(*shape, 3))
         for glow in frame.glows:

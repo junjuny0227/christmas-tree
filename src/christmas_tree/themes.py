@@ -31,15 +31,10 @@ class Theme:
     ornament_colors: Array
     light_colors: Array
     gift_colors: tuple[tuple[Array, Array], ...]  # (body, band) per gift box
-    gift_style: Literal["box", "kitty", "usagi"]
+    gift_style: Literal["box", "kitty"]
     gift_emissive: float   # floor on gift brightness; keeps white figures white
-    topper_style: Literal["star", "bow", "usagi"]
+    topper_style: Literal["star", "bow"]
     topper_emissive: float
-    rug_pattern: Literal["rings", "gingham"] = "rings"
-    # brightness floors: pastel themes need them, or shading turns pastels muddy
-    tree_emissive: float = 0.0
-    rug_emissive: float = 0.0
-    bg_tint: float = 0.3   # higher = fuller, softer cells (plush look)
 
 
 def _rgb(*values: int) -> Array:
@@ -122,46 +117,7 @@ KITTY = Theme(
     topper_emissive=0.35,
 )
 
-USAGI = Theme(
-    # pastel, after the official art: butter-yellow gingham, white stars, pink blush
-    name="usagi",
-    tree_dark=_rgb(245, 195, 70),
-    tree_light=_rgb(255, 235, 150),
-    tree_inside=_rgb(150, 110, 40),
-    tree_emissive=0.78,
-    bg_tint=0.55,
-    trunk=_rgb(170, 120, 75),
-    ribbon=_rgb(255, 255, 255),
-    topper=_rgb(255, 236, 196),
-    topper_glow=_rgb(220, 190, 110),
-    # gingham a few shades deeper than her cream fur, so the figures stand out
-    rug_light=_rgb(250, 215, 125),
-    rug_dark=_rgb(240, 195, 100),
-    rug_pattern="gingham",
-    rug_emissive=0.5,
-    snow=_rgb(255, 255, 255),
-    ornament_colors=np.array([
-        [255, 150, 175],   # blush pink
-        [140, 195, 255],   # pale blue
-        [255, 175, 120],   # peach
-        [255, 150, 175],
-        [140, 195, 255],
-        [200, 165, 255],   # lilac
-    ]),
-    light_colors=np.array([
-        [255, 255, 240],
-        [255, 255, 240],
-        [255, 235, 150],
-        [255, 190, 200],
-    ]),
-    gift_colors=CLASSIC.gift_colors,  # unused with gift_style="usagi"
-    gift_style="usagi",
-    gift_emissive=1.0,
-    topper_style="usagi",
-    topper_emissive=0.6,
-)
-
-THEMES = {theme.name: theme for theme in (CLASSIC, KITTY, USAGI)}
+THEMES = {theme.name: theme for theme in (CLASSIC, KITTY)}
 
 
 class SecretWord:
@@ -180,7 +136,7 @@ class SecretWord:
 
 
 class ThemeToggle:
-    """Typing a theme's name (``kitty``, ``usagi``) switches to it; typing it again
+    """Typing a theme's name (e.g. ``kitty``) switches to it; typing it again
     while it is active goes back to the classic theme."""
 
     def __init__(self, theme: Theme = CLASSIC) -> None:

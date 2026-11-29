@@ -76,7 +76,6 @@ class Frame:
     emissive: Array
     glyph: Array  # -1 = shade normally, otherwise an index into raster.FIXED_GLYPHS
     glows: list[Glow] = field(default_factory=list)
-    bg_tint: float = 0.3  # cell background = glyph colour * bg_tint (see raster.py)
 
 
 class PointCloud:
