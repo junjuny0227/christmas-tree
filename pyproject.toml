@@ -1,0 +1,19 @@
+[project]
+name = "christmas-tree"
+version = "0.1.0"
+description = "ASCII 3D Christmas tree animation (numpy + pygame-ce)"
+authors = [
+    { name = "junjuny0227", email = "junjuny0227@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.5.5",
+    "pygame-ce>=2.5.8",
+]
+
+[project.scripts]
+christmas-tree = "christmas_tree:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
