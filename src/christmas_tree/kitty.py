@@ -17,7 +17,7 @@ BLACK = np.array([25, 20, 25])
 NOSE = np.array([255, 205, 40])
 BOW = np.array([235, 30, 60])
 BOW_KNOT = np.array([200, 20, 50])
-BOW_OUTLINE = np.array([70, 5, 25])
+BOW_OUTLINE = np.array([170, 20, 55])  # a deeper red, not black
 OVERALLS = np.array([70, 120, 230])
 SHIRT = np.array([235, 30, 60])
 
