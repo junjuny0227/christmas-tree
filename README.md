@@ -1,20 +1,35 @@
 # christmas-tree
 
 ASCII 문자로 그리는 3D 크리스마스 트리 애니메이션 (numpy + pygame-ce).
+웹 버전: https://junjuny0227.github.io/christmas-tree/
 
 ```sh
 uv run christmas-tree                                  # 창 띄우기 (Space 일시정지, R 처음부터, Esc 종료)
 uv run christmas-tree --snapshot out.png --at 13.5     # 특정 시각 한 프레임만 PNG로 저장
-uv run christmas-tree --cols 110 --rows 48 --font-size 12   # 창 크기 조절
+uv run christmas-tree --cols 140 --rows 60 --font-size 13   # 창 크기 조절
 ```
+
+## 웹 버전
+
+브라우저에서 [Pyodide](https://pyodide.org)로 같은 Python 코드(장면·래스터라이저)를 실행하고,
+JS는 결과 문자 그리드를 canvas에 그리기만 합니다.
+
+```sh
+python3 scripts/build_web.py --serve   # site/ 빌드 후 http://localhost:8000
+```
+
+`main` 푸시 시 GitHub Actions(`.github/workflows/pages.yml`)가 GitHub Pages로 배포합니다.
 
 ## 구조
 
 | 파일 | 역할 |
 |---|---|
 | `geometry.py` | 점 구름 샘플러 (구, 원판, 원기둥, 상자 면, 별) |
-| `scene.py` | 트리·러그·별·리본·선물·오너먼트 조립, 등장 타임라인, 눈 |
-| `renderer.py` | 투영 → 셰이딩 → 셀 z-buffer → 글리프 아틀라스 합성 |
-| `app.py` | 카메라 경로, pygame 루프, CLI |
+| `scene.py` | 트리·러그·별·리본·선물·오너먼트·눈 조립과 등장 타임라인 |
+| `camera.py` | 카메라 경로 (다가오기 → 회전) |
+| `raster.py` | 투영 → 셀 z-buffer → 셰이딩 → 문자/색 그리드 (numpy만 사용) |
+| `pygame_renderer.py` | 그리드를 글리프 아틀라스로 이미지 합성 (데스크톱) |
+| `app.py` | pygame 루프, CLI |
+| `web.py` + `web/` | Pyodide 진입점, canvas 그리기 (웹) |
 
 등장 순서는 `scene.py` 상단 `*_T0` 상수로 조정합니다.
