@@ -1,18 +1,11 @@
-"""Scene assembly and the build-up timeline.
-
-The scene is one big point cloud. Every object is added with a start time
-(``t0``), a duration and an entrance ``Kind``; :meth:`PointCloud.evaluate`
-turns that into animated positions for a given time, fully vectorised.
-"""
+"""Scene assembly: what is in the picture and when each part appears."""
 
 from __future__ import annotations
-
-from dataclasses import dataclass
-from enum import IntEnum
 
 import numpy as np
 
 from . import geometry as g
+from .cloud import Frame, Kind, PointCloud
 
 Array = np.ndarray
 
@@ -24,151 +17,67 @@ RIBBON_T0 = 4.3
 GIFT_T0 = 4.3
 ORNAMENT_T0 = 7.2
 ORNAMENT_SPAN = 2.6
+LIGHTS_T0 = 9.6
+LIGHTS_SPAN = 1.2
 
 # --- shape constants --------------------------------------------------------
 GROUND_Y = 0.0
-TRUNK_TOP = 0.38
-TREE_TOP = 1.8
-TREE_BASE_R = 0.86
-TREE_TIERS = 5
+TRUNK_TOP = 0.3
+TREE_TOP = 1.95
+TREE_BASE_R = 0.88
+TREE_TIERS = 6
+RUG_R = 1.15
 
 # --- palette (RGB) -----------------------------------------------------------
-TREE_DARK = np.array([20, 110, 45])
-TREE_LIGHT = np.array([110, 215, 80])
+TREE_DARK = np.array([25, 125, 50])
+TREE_LIGHT = np.array([130, 230, 95])
+TREE_INSIDE = np.array([10, 55, 25])
 TRUNK = np.array([120, 70, 35])
-RIBBON = np.array([225, 30, 40])
+RIBBON = np.array([230, 35, 45])
 STAR = np.array([255, 205, 60])
-RUG_LIGHT = np.array([205, 205, 215])
-RUG_DARK = np.array([105, 105, 120])
+RUG_LIGHT = np.array([232, 232, 240])
+RUG_DARK = np.array([165, 170, 188])
 SNOW = np.array([235, 240, 255])
 GIFT_COLORS = [
-    (np.array([40, 90, 230]), np.array([250, 210, 70])),   # blue / gold
-    (np.array([215, 35, 45]), np.array([245, 245, 245])),  # red / white
-    (np.array([140, 60, 200]), np.array([255, 170, 210])),  # purple / pink
-    (np.array([30, 160, 80]), np.array([230, 40, 50])),    # green / red
-    (np.array([240, 240, 240]), np.array([215, 35, 45])),  # white / red
-    (np.array([250, 150, 40]), np.array([60, 110, 240])),  # orange / blue
+    (np.array([40, 90, 230]), np.array([250, 210, 70])),    # blue / gold
+    (np.array([215, 35, 45]), np.array([250, 210, 70])),    # red / gold
+    (np.array([140, 60, 200]), np.array([255, 190, 60])),   # purple / amber
+    (np.array([30, 150, 70]), np.array([230, 40, 50])),     # green / red
+    (np.array([240, 240, 240]), np.array([215, 35, 45])),   # white / red
+    (np.array([240, 80, 50]), np.array([255, 220, 120])),   # orange-red / cream
+    (np.array([60, 140, 240]), np.array([245, 245, 245])),  # light blue / white
 ]
-ORNAMENT_COLORS = [
-    np.array([255, 140, 20]),
-    np.array([50, 110, 255]),
-    np.array([220, 220, 235]),
-    np.array([255, 110, 190]),
-    np.array([255, 215, 60]),
-]
+ORNAMENT_COLORS = np.array([
+    [230, 35, 45],     # red
+    [255, 190, 40],    # gold
+    [50, 110, 255],    # blue
+    [255, 120, 190],   # pink
+    [215, 220, 235],   # silver
+    [255, 130, 30],    # orange
+])
+LIGHT_COLORS = np.array([
+    [255, 235, 160],   # warm white (most common)
+    [255, 235, 160],
+    [255, 235, 160],
+    [255, 90, 80],
+    [110, 200, 255],
+    [255, 210, 60],
+])
 
 
-class Kind(IntEnum):
-    GROW = 0    # scale up from an anchor point
-    POP = 1     # scale up with overshoot
-    DROP = 2    # fall from above and bounce
-    REVEAL = 3  # draw progressively along a 0..1 parameter
-    STATIC = 4  # always visible; positions are set by the scene each frame
+def tree_radius(y: Array) -> Array:
+    """Layered cone profile: each tier flares out at its bottom edge."""
+    u = np.clip((y - TRUNK_TOP) / (TREE_TOP - TRUNK_TOP), 0, 1)
+    tier = (u * TREE_TIERS) % 1.0  # 0 at the bottom edge of a tier
+    return TREE_BASE_R * (1 - u) * (0.62 + 0.38 * (1 - tier) ** 1.4)
 
 
-def _ease_out_cubic(p: Array) -> Array:
-    return 1 - (1 - p) ** 3
-
-
-def _ease_out_back(p: Array) -> Array:
-    c = 1.9
-    return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2
-
-
-def _ease_out_bounce(p: Array) -> Array:
-    n, d = 7.5625, 2.75
-    out = np.empty_like(p)
-    a = p < 1 / d
-    b = ~a & (p < 2 / d)
-    c = ~a & ~b & (p < 2.5 / d)
-    e = ~a & ~b & ~c
-    out[a] = n * p[a] ** 2
-    q = p[b] - 1.5 / d
-    out[b] = n * q**2 + 0.75
-    q = p[c] - 2.25 / d
-    out[c] = n * q**2 + 0.9375
-    q = p[e] - 2.625 / d
-    out[e] = n * q**2 + 0.984375
-    return out
-
-
-@dataclass
-class Frame:
-    """Everything the renderer needs for one moment in time.
-
-    Only ``points`` and ``visible`` change between frames; the other arrays are
-    the cloud's static attributes. ``points`` is a reused buffer, valid until
-    the next :meth:`Scene.frame` call.
-    """
-
-    points: Array
-    visible: Array
-    normals: Array
-    colors: Array
-    spec: Array
-    emissive: Array
-    glyph: Array  # -1 = shade normally, otherwise an index into raster.FIXED_GLYPHS
-
-
-class PointCloud:
-    DROP_HEIGHT = 1.8
-
-    def __init__(self) -> None:
-        self._parts: list[dict[str, Array]] = []
-
-    def add(self, points: Array, normals: Array, color, *, t0: float, dur: float, kind: Kind,
-            anchor=None, param: Array | None = None, spec: float = 0.2, emissive: float = 0.0,
-            glyph: Array | int = -1) -> slice:
-        """Append a part; returns its index range in the finalized arrays."""
-        n = len(points)
-        start = sum(len(part["points"]) for part in self._parts)
-        colors = np.broadcast_to(np.asarray(color, dtype=float), (n, 3))
-        anchor = points.mean(axis=0) if anchor is None else np.asarray(anchor, dtype=float)
-        self._parts.append({
-            "points": points, "normals": normals, "colors": colors,
-            "t0": np.full(n, t0), "dur": np.full(n, dur), "kind": np.full(n, int(kind)),
-            "anchor": np.broadcast_to(anchor, (n, 3)),
-            "param": np.zeros(n) if param is None else param,
-            "spec": np.full(n, spec), "emissive": np.full(n, emissive),
-            "glyph": np.broadcast_to(glyph, (n,)),
-        })
-        return slice(start, start + n)
-
-    def finalize(self) -> None:
-        """Concatenate all added parts into flat per-point arrays."""
-        def cat(key: str) -> Array:
-            return np.concatenate([p[key] for p in self._parts])
-
-        self.points, self.normals = cat("points").astype(float), cat("normals").astype(float)
-        self.colors, self.anchor = cat("colors").astype(float), cat("anchor").astype(float)
-        self.t0, self.dur, self.param = cat("t0"), cat("dur"), cat("param")
-        self.spec, self.emissive = cat("spec"), cat("emissive")
-        self.kind, self.glyph = cat("kind").astype(int), cat("glyph").astype(int)
-        self._reveal = np.flatnonzero(self.kind == Kind.REVEAL)
-        self._parts.clear()
-
-    def evaluate(self, t: float, out: Array) -> Array:
-        """Write animated positions at time ``t`` into ``out``; return the visibility mask.
-
-        Only points that are mid-animation are transformed, so the cost drops
-        to a plain copy once the scene has finished building.
-        """
-        p = np.clip((t - self.t0) / self.dur, 0.0, 1.0)
-        visible = p > 0
-        np.copyto(out, self.points)
-
-        moving = np.flatnonzero(visible & (p < 1))
-        kinds = self.kind[moving]
-        for kind, ease in ((Kind.GROW, _ease_out_cubic), (Kind.POP, _ease_out_back)):
-            i = moving[kinds == kind]
-            scale = ease(p[i])[:, None]
-            out[i] = self.anchor[i] + (self.points[i] - self.anchor[i]) * scale
-        i = moving[kinds == Kind.DROP]
-        out[i, 1] += self.DROP_HEIGHT * (1 - _ease_out_bounce(p[i]))
-
-        r = self._reveal
-        visible[r] &= self.param[r] <= p[r]
-        return visible
+def _on_surface(u_top: Array, theta: Array, lift: Array | float) -> tuple[Array, Array]:
+    """Points on the tree surface; ``u_top`` 0 = tip, 1 = bottom of the foliage."""
+    y = TREE_TOP - 0.06 - u_top * (TREE_TOP - TRUNK_TOP - 0.1)
+    r = tree_radius(y) + lift
+    radial = np.stack([np.cos(theta), np.zeros_like(theta), np.sin(theta)], axis=1)
+    return radial * r[:, None] + np.stack([np.zeros_like(y), y, np.zeros_like(y)], axis=1), radial
 
 
 class Snow:
@@ -176,28 +85,21 @@ class Snow:
 
     GLYPHS = np.array([0, 1, 2])  # indexes into raster.FIXED_GLYPHS
 
-    def __init__(self, rng: np.random.Generator, n: int = 450, radius: float = 3.2,
-                 bottom: float = -0.6, height: float = 4.2) -> None:
+    def __init__(self, rng: np.random.Generator, n: int = 1100, radius: float = 3.0,
+                 bottom: float = -0.8, height: float = 4.4) -> None:
         r = radius * np.sqrt(rng.random(n))
         theta = rng.random(n) * 2 * np.pi
         self.x, self.z = r * np.cos(theta), r * np.sin(theta)
         self.y0 = rng.random(n) * height
-        self.speed = 0.25 + rng.random(n) * 0.35
+        self.speed = 0.22 + rng.random(n) * 0.3
         self.phase = rng.random(n) * 2 * np.pi
-        self.glyph = rng.choice(self.GLYPHS, n, p=[0.6, 0.25, 0.15])
+        self.glyph = rng.choice(self.GLYPHS, n, p=[0.65, 0.2, 0.15])
         self.bottom, self.height = bottom, height
 
     def positions(self, t: float) -> Array:
         y = self.bottom + (self.y0 - self.speed * t) % self.height
         sway = 0.05 * np.sin(t * 1.3 + self.phase)
         return np.stack([self.x + sway, y, self.z + sway * 0.5], axis=1)
-
-
-def tree_radius(y: Array) -> Array:
-    """Layered cone profile: each tier flares out at its bottom edge."""
-    u = np.clip((y - TRUNK_TOP) / (TREE_TOP - TRUNK_TOP), 0, 1)
-    tier = (u * TREE_TIERS) % 1.0
-    return TREE_BASE_R * (1 - u) * (0.72 + 0.28 * (1 - tier))
 
 
 class Scene:
@@ -210,6 +112,7 @@ class Scene:
         self._build_ribbon(rng)
         self._build_gifts(rng)
         self._build_ornaments(rng)
+        self._build_lights(rng)
         self.snow = Snow(rng)
         n = len(self.snow.glyph)
         self._snow = self.cloud.add(
@@ -218,105 +121,147 @@ class Scene:
         )
         self.cloud.finalize()
         self._pos = np.empty_like(self.cloud.points)
+        self._emissive = self.cloud.emissive.copy()
 
     # --- builders -----------------------------------------------------------
     def _build_tree(self, rng: np.random.Generator) -> None:
-        n = 32000
-        u = 1 - np.sqrt(rng.random(n))  # denser at the wide bottom
+        anchor = (0.0, GROUND_Y, 0.0)
+
+        n = 60000
+        u = 1 - np.sqrt(rng.random(n))  # more points where the cone is wide
         y = TRUNK_TOP + u * (TREE_TOP - TRUNK_TOP)
         theta = rng.random(n) * 2 * np.pi
-        r = tree_radius(y) * (0.88 + 0.12 * rng.random(n)) + rng.normal(0, 0.012, n)
+        depth = rng.random(n) ** 0.5  # 1 = outer needle tips
+        r = tree_radius(y) * (0.84 + 0.16 * depth) + rng.normal(0, 0.008, n)
         radial = np.stack([np.cos(theta), np.zeros(n), np.sin(theta)], axis=1)
         points = radial * r[:, None] + np.stack([np.zeros(n), y, np.zeros(n)], axis=1)
-        normals = radial + np.array([0.0, 0.55, 0.0]) + rng.normal(0, 0.25, (n, 3))
+        normals = radial + np.array([0.0, 0.5, 0.0]) + rng.normal(0, 0.3, (n, 3))
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-        mix = rng.random(n)[:, None] ** 1.5
-        colors = TREE_DARK + (TREE_LIGHT - TREE_DARK) * mix
-        anchor = (0.0, GROUND_Y, 0.0)
-        self.cloud.add(points, normals, colors, t0=TREE_T0, dur=1.6, kind=Kind.GROW, anchor=anchor, spec=0.15)
+        tier_edge = 1 - ((y - TRUNK_TOP) / (TREE_TOP - TRUNK_TOP) * TREE_TIERS) % 1.0
+        mix = np.clip(0.55 * depth + 0.35 * tier_edge ** 3 + 0.25 * rng.random(n) - 0.1, 0, 1)
+        colors = TREE_DARK + (TREE_LIGHT - TREE_DARK) * mix[:, None]
+        self.cloud.add(points, normals, colors, t0=TREE_T0, dur=1.6, kind=Kind.GROW,
+                       anchor=anchor, spec=0.12)
 
-        tp, tn = g.cylinder(0.11, GROUND_Y, TRUNK_TOP + 0.05, 2500, rng)
+        # dark interior so gaps between needles read as shadow, not background
+        n = 12000
+        y = TRUNK_TOP + (1 - np.sqrt(rng.random(n))) * (TREE_TOP - TRUNK_TOP)
+        theta = rng.random(n) * 2 * np.pi
+        radial = np.stack([np.cos(theta), np.zeros(n), np.sin(theta)], axis=1)
+        r = tree_radius(y) * (0.45 + 0.35 * rng.random(n))
+        points = radial * r[:, None] + np.stack([np.zeros(n), y, np.zeros(n)], axis=1)
+        self.cloud.add(points, radial, TREE_INSIDE, t0=TREE_T0, dur=1.6, kind=Kind.GROW,
+                       anchor=anchor, spec=0.0)
+
+        tp, tn = g.cylinder(0.1, GROUND_Y, TRUNK_TOP + 0.05, 4000, rng)
         self.cloud.add(tp, tn, TRUNK, t0=TREE_T0, dur=1.6, kind=Kind.GROW, anchor=anchor, spec=0.05)
 
     def _build_rug(self, rng: np.random.Generator) -> None:
-        points, normals = g.disk(1.55, 22000, rng, y=GROUND_Y - 0.005)
-        ring = np.hypot(points[:, 0], points[:, 2]) // 0.24 % 2
-        colors = np.where(ring[:, None] == 0, RUG_LIGHT, RUG_DARK)
+        points, normals = g.disk(RUG_R, 20000, rng, y=GROUND_Y - 0.005)
+        dist = np.hypot(points[:, 0], points[:, 2])
+        ring = (dist // 0.13 % 2 == 1) | (dist > RUG_R - 0.06)
+        colors = np.where(ring[:, None], RUG_DARK, RUG_LIGHT)
         self.cloud.add(points, normals, colors, t0=RUG_T0, dur=0.7, kind=Kind.GROW,
-                       anchor=(0.0, GROUND_Y, 0.0), spec=0.05, emissive=0.0)
+                       anchor=(0.0, GROUND_Y, 0.0), spec=0.05)
 
     def _build_star(self, rng: np.random.Generator) -> None:
-        points, normals = g.star_prism(0.14, 0.06, 0.05, 2500, rng)
-        points = points + np.array([0.0, TREE_TOP + 0.1, 0.0])
-        self.cloud.add(points, normals, STAR, t0=STAR_T0, dur=0.6, kind=Kind.POP,
-                       spec=0.6, emissive=0.85)
+        # a flat star that Scene.frame turns towards the camera (billboard)
+        points, normals = g.star_prism(0.2, 0.085, 0.07, 4000, rng)
+        self._star_local, self._star_normals = points, normals
+        self._star_center = np.array([0.0, TREE_TOP + 0.13, 0.0])
+        self._star = self.cloud.add(points + self._star_center, normals, STAR, t0=STAR_T0,
+                                    dur=0.6, kind=Kind.POP, spec=0.7, emissive=0.85)
 
     def _build_ribbon(self, rng: np.random.Generator) -> None:
-        n, turns, width = 9000, 4.5, 0.035
+        n, turns, width = 10000, 4.0, 0.035
         s = rng.random(n)  # 0 at the top, 1 at the bottom: drawn top-down
-        y = (TREE_TOP - 0.12) - s * (TREE_TOP - TRUNK_TOP - 0.18)
-        y += (rng.random(n) * 2 - 1) * width
         theta = s * turns * 2 * np.pi
-        r = tree_radius(y) + 0.035
-        radial = np.stack([np.cos(theta), np.zeros(n), np.sin(theta)], axis=1)
-        points = radial * r[:, None] + np.stack([np.zeros(n), y, np.zeros(n)], axis=1)
+        points, radial = _on_surface(0.04 + 0.92 * s, theta, lift=0.03)
+        points[:, 1] += (rng.random(n) * 2 - 1) * width
         normals = radial + np.array([0.0, 0.3, 0.0])
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
         self.cloud.add(points, normals, RIBBON, t0=RIBBON_T0, dur=2.4, kind=Kind.REVEAL,
-                       param=s, spec=0.5, emissive=0.25)
+                       param=s, spec=0.6, emissive=0.2)
 
     def _build_gifts(self, rng: np.random.Generator) -> None:
-        # (angle, distance from trunk, size, spin)
+        # (angle, distance from trunk, (w, h, d), spin)
         layout = [
-            (0.3, 1.02, (0.34, 0.26, 0.30), 0.4),
-            (1.4, 1.15, (0.26, 0.34, 0.26), -0.3),
-            (2.4, 1.05, (0.40, 0.22, 0.32), 0.9),
-            (3.5, 1.18, (0.30, 0.30, 0.30), 0.2),
-            (4.4, 1.04, (0.24, 0.20, 0.36), -0.7),
-            (5.4, 1.20, (0.32, 0.38, 0.28), 0.5),
+            (0.25, 0.98, (0.40, 0.30, 0.34), 0.4),
+            (1.15, 1.08, (0.30, 0.40, 0.30), -0.3),
+            (2.05, 0.96, (0.46, 0.26, 0.36), 0.9),
+            (2.95, 1.10, (0.34, 0.34, 0.34), 0.2),
+            (3.85, 0.98, (0.30, 0.24, 0.42), -0.7),
+            (4.75, 1.10, (0.38, 0.44, 0.32), 0.5),
+            (5.60, 0.95, (0.28, 0.22, 0.28), 1.2),
         ]
         for i, (angle, dist, size, spin) in enumerate(layout):
             body, band = GIFT_COLORS[i % len(GIFT_COLORS)]
             w, h, d = size
-            points, normals = g.box_faces(size, step=0.011)
-            on_band = (np.abs(points[:, 0]) < w * 0.09) | (np.abs(points[:, 2]) < d * 0.09)
+            points, normals = g.box_faces(size, step=0.011, rng=rng)
+            on_band = (np.abs(points[:, 0]) < w * 0.08) | (np.abs(points[:, 2]) < d * 0.08)
             colors = np.where(on_band[:, None], band, body)
 
-            bow_p, bow_n = [], []
-            for dx in (-0.045, 0.045):
-                bp, bn = g.sphere((dx, h + 0.035, 0.0), 0.04, 500, rng)
-                bow_p.append(bp)
-                bow_n.append(bn)
-            points = np.concatenate([points, *bow_p])
-            normals = np.concatenate([normals, *bow_n])
-            colors = np.concatenate([colors, np.tile(band, (1000, 1))])
+            lid_h = 0.05
+            lid, lid_n = g.box_faces((w * 1.06, lid_h, d * 1.06), step=0.011, rng=rng)
+            lid[:, 1] += h - lid_h * 0.6
+            lid_band = (np.abs(lid[:, 0]) < w * 0.08) | (np.abs(lid[:, 2]) < d * 0.08)
+            lid_colors = np.where(lid_band[:, None], band, body * 0.85)
+
+            centers = np.array([[-0.05, h + 0.04, 0.0], [0.05, h + 0.04, 0.0], [0.0, h + 0.03, 0.0]])
+            bow, bow_n, _ = g.spheres(centers, np.array([0.05, 0.05, 0.025]), 500, rng)
+            bow[:, 1] = h + (bow[:, 1] - h) * 0.75  # flatten the loops a little
+
+            points = np.concatenate([points, lid, bow])
+            normals = np.concatenate([normals, lid_n, bow_n])
+            colors = np.concatenate([colors, lid_colors, np.tile(band, (len(bow), 1))])
 
             offset = np.array([np.cos(angle) * dist, GROUND_Y, np.sin(angle) * dist])
             points = g.rot_y(points, spin) + offset
             normals = g.rot_y(normals, spin)
-            self.cloud.add(points, normals, colors, t0=GIFT_T0 + i * 0.45, dur=0.9,
-                           kind=Kind.DROP, spec=0.3)
+            self.cloud.add(points, normals, colors, t0=GIFT_T0 + i * 0.4, dur=0.9,
+                           kind=Kind.DROP, spec=0.35)
 
     def _build_ornaments(self, rng: np.random.Generator) -> None:
-        count = 34
-        golden = np.pi * (3 - np.sqrt(5))
-        for i in range(count):
-            u = 0.06 + 0.88 * (i + 0.5) / count  # 0 = top, 1 = bottom
-            y = TREE_TOP - 0.1 - u * (TREE_TOP - TRUNK_TOP - 0.15)
-            theta = i * golden * 3.1
-            r = float(tree_radius(np.array([y]))[0]) + 0.02
-            centre = (np.cos(theta) * r, y, np.sin(theta) * r)
-            radius = 0.055 + 0.015 * rng.random()
-            points, normals = g.sphere(centre, radius, 900, rng)
-            color = ORNAMENT_COLORS[i % len(ORNAMENT_COLORS)]
-            t0 = ORNAMENT_T0 + u * ORNAMENT_SPAN
-            self.cloud.add(points, normals, color, t0=t0, dur=0.45, kind=Kind.POP,
-                           anchor=centre, spec=0.9, emissive=0.15)
+        count = 56
+        s = (np.arange(count) + 0.5) / count
+        u_top = 0.05 + 0.9 * np.sqrt(s)  # area-uniform down the cone, top first
+        theta = np.arange(count) * np.pi * (3 - np.sqrt(5)) * 2.3 + rng.normal(0, 0.15, count)
+        radii = 0.07 + 0.04 * rng.random(count) * (0.4 + 0.6 * u_top)
+        centers, _ = _on_surface(u_top, theta, lift=radii * 0.85)
+        points, normals, owner = g.spheres(centers, radii, 700, rng)
+        colors = ORNAMENT_COLORS[rng.permutation(np.arange(count) % len(ORNAMENT_COLORS))]
+        t0 = ORNAMENT_T0 + u_top * ORNAMENT_SPAN
+        self.cloud.add(points, normals, colors[owner], t0=t0[owner], dur=0.45, kind=Kind.POP,
+                       anchor=centers[owner], spec=1.0, emissive=0.12)
+
+    def _build_lights(self, rng: np.random.Generator) -> None:
+        count = 170
+        u_top = np.sqrt(rng.random(count)) * 0.95 + 0.03
+        theta = rng.random(count) * 2 * np.pi
+        centers, _ = _on_surface(u_top, theta, lift=0.015)
+        points, normals, owner = g.spheres(centers, np.full(count, 0.014), 30, rng)
+        colors = LIGHT_COLORS[rng.integers(0, len(LIGHT_COLORS), count)]
+        t0 = LIGHTS_T0 + u_top * LIGHTS_SPAN
+        self._lights = self.cloud.add(points, normals, colors[owner], t0=t0[owner], dur=0.3,
+                                      kind=Kind.POP, anchor=centers[owner], spec=0.0, emissive=1.0)
+        self._light_phase = (rng.random(count) * 2 * np.pi)[owner]
+        self._light_speed = (1.5 + 2.5 * rng.random(count))[owner]
 
     # --- per-frame ------------------------------------------------------------
-    def frame(self, t: float) -> Frame:
+    def frame(self, t: float, facing_yaw: float = 0.0) -> Frame:
+        """Scene state at ``t``; ``facing_yaw`` is the camera yaw billboards turn to."""
         c = self.cloud
+        self._face_star(facing_yaw)
         visible = c.evaluate(t, out=self._pos)
         self._pos[self._snow] = self.snow.positions(t)
+        twinkle = 0.5 + 0.5 * np.sin(t * self._light_speed + self._light_phase)
+        self._emissive[self._lights] = 0.35 + 0.65 * twinkle**2
         return Frame(points=self._pos, visible=visible, normals=c.normals, colors=c.colors,
-                     spec=c.spec, emissive=c.emissive, glyph=c.glyph)
+                     spec=c.spec, emissive=self._emissive, glyph=c.glyph)
+
+    def _face_star(self, yaw: float) -> None:
+        # the camera applies rot_y(yaw); undoing it keeps the star square-on.
+        # Rest positions are rewritten so the POP entrance still scales correctly.
+        c = self.cloud
+        c.points[self._star] = g.rot_y(self._star_local, -yaw) + self._star_center
+        c.normals[self._star] = g.rot_y(self._star_normals, -yaw)

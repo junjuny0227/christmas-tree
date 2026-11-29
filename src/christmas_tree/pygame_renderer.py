@@ -10,7 +10,7 @@ import numpy as np
 import pygame
 
 from .raster import GLYPHS, Camera, Grid, Rasterizer
-from .scene import Frame
+from .cloud import Frame
 
 FONT_NAMES = "menlo,consolas,dejavusansmono,couriernew,monospace"
 
@@ -39,7 +39,8 @@ class PygameRenderer:
     def compose(self, grid: Grid) -> np.ndarray:
         """Return an ``(height, width, 3)`` uint8 image."""
         r, c, gh, gw = self.rows, self.cols, self.gh, self.gw
-        masks = self.atlas[grid.glyph]                                   # (r, c, gh, gw)
-        colors = grid.color.astype(np.uint16).reshape(r, c, 1, 1, 3)
-        img = (masks[..., None] * colors) >> 8                           # (r, c, gh, gw, 3)
+        masks = self.atlas[grid.glyph][..., None]                        # (r, c, gh, gw, 1)
+        fg = grid.color.astype(np.int32).reshape(r, c, 1, 1, 3)
+        bg = grid.background.astype(np.int32).reshape(r, c, 1, 1, 3)
+        img = bg + ((masks * (fg - bg)) >> 8)                            # (r, c, gh, gw, 3)
         return img.transpose(0, 2, 1, 3, 4).reshape(r * gh, c * gw, 3).astype(np.uint8)

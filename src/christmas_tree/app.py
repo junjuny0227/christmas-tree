@@ -9,15 +9,16 @@ from __future__ import annotations
 import argparse
 import os
 
+from . import display
 from .camera import camera_at
 from .scene import Scene
 
 
 def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="ASCII 3D Christmas tree")
-    ap.add_argument("--cols", type=int, default=110)
-    ap.add_argument("--rows", type=int, default=48)
-    ap.add_argument("--font-size", type=int, default=12)
+    ap.add_argument("--cols", type=int, default=display.COLS)
+    ap.add_argument("--rows", type=int, default=display.ROWS)
+    ap.add_argument("--font-size", type=int, default=display.FONT_SIZE)
     ap.add_argument("--speed", type=float, default=1.0, help="animation speed multiplier")
     ap.add_argument("--snapshot", metavar="PNG", help="render one frame to a file and exit")
     ap.add_argument("--at", type=float, default=13.5, help="time (s) for --snapshot")
@@ -41,7 +42,8 @@ def main() -> None:
     scene = Scene()
 
     if args.snapshot:
-        image = renderer.render(scene.frame(args.at), camera_at(args.at))
+        cam = camera_at(args.at)
+        image = renderer.render(scene.frame(args.at, facing_yaw=cam.yaw), cam)
         pygame.surfarray.blit_array(screen, image.swapaxes(0, 1))
         pygame.image.save(screen, args.snapshot)
         print(f"saved {args.snapshot} ({renderer.width}x{renderer.height}) at t={args.at}s")
@@ -63,7 +65,8 @@ def main() -> None:
                     t = 0.0
         if not paused:
             t += dt * args.speed
-        image = renderer.render(scene.frame(t), camera_at(t))
+        cam = camera_at(t)
+        image = renderer.render(scene.frame(t, facing_yaw=cam.yaw), cam)
         pygame.surfarray.blit_array(screen, image.swapaxes(0, 1))
         pygame.display.flip()
         pygame.display.set_caption(f"Christmas Tree  t={t:4.1f}s  {clock.get_fps():4.0f} fps")

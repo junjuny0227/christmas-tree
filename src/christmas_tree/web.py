@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import display
 from .camera import camera_at
 from .raster import GLYPHS, Rasterizer
 from .scene import Scene
 
-__all__ = ["GLYPHS", "WebView"]
+__all__ = ["GLYPHS", "WebView", "display"]
 
 
 class WebView:
@@ -22,9 +23,16 @@ class WebView:
         self.rasterizer = Rasterizer(cols, rows, cell_aspect)
 
     def render(self, t: float) -> np.ndarray:
-        """Return ``rows * cols * 4`` uint8 values: glyph index, R, G, B per cell."""
-        grid = self.rasterizer.rasterize(self.scene.frame(t), camera_at(t))
-        packed = np.empty((*grid.glyph.shape, 4), dtype=np.uint8)
-        packed[..., 0] = grid.glyph
-        packed[..., 1:] = grid.color
+        """Return ``rows * cols * 8`` uint8 values.
+
+        First half: glyph index, R, G, B per cell. Second half: background
+        as RGBA, laid out so JS can wrap it in an ``ImageData`` directly.
+        """
+        cam = camera_at(t)
+        grid = self.rasterizer.rasterize(self.scene.frame(t, facing_yaw=cam.yaw), cam)
+        packed = np.empty((2, *grid.glyph.shape, 4), dtype=np.uint8)
+        packed[0, ..., 0] = grid.glyph
+        packed[0, ..., 1:] = grid.color
+        packed[1, ..., :3] = grid.background
+        packed[1, ..., 3] = 255
         return packed.reshape(-1)

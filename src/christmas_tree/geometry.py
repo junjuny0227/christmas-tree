@@ -27,6 +27,13 @@ def sphere(center, radius: float, n: int, rng: np.random.Generator) -> tuple[Arr
     return np.asarray(center) + normals * radius, normals
 
 
+def spheres(centers: Array, radii: Array, n_each: int, rng: np.random.Generator) -> tuple[Array, Array, Array]:
+    """Many spheres at once; also returns which sphere each point belongs to."""
+    owner = np.repeat(np.arange(len(centers)), n_each)
+    normals = _normalize(rng.normal(size=(len(owner), 3)))
+    return centers[owner] + normals * radii[owner, None], normals, owner
+
+
 def disk(radius: float, n: int, rng: np.random.Generator, y: float = 0.0) -> tuple[Array, Array]:
     r = radius * np.sqrt(rng.random(n))
     theta = rng.random(n) * 2 * np.pi
@@ -43,8 +50,13 @@ def cylinder(radius: float, y0: float, y1: float, n: int, rng: np.random.Generat
     return points, normals
 
 
-def box_faces(size: tuple[float, float, float], step: float) -> tuple[Array, Array]:
-    """Grid-sample the six faces of a box resting on y=0, centred on x/z."""
+def box_faces(size: tuple[float, float, float], step: float,
+              rng: np.random.Generator | None = None) -> tuple[Array, Array]:
+    """Grid-sample the six faces of a box resting on y=0, centred on x/z.
+
+    With ``rng`` each sample is jittered inside its grid cell, which avoids
+    moire stripes when the grid lines up with the character grid.
+    """
     w, h, d = size
     half = np.array([w / 2, h / 2, d / 2])
     centre = np.array([0.0, h / 2, 0.0])
@@ -59,6 +71,10 @@ def box_faces(size: tuple[float, float, float], step: float) -> tuple[Array, Arr
             face[:, axis] = sign * half[axis]
             face[:, u_axis] = uu.ravel()
             face[:, v_axis] = vv.ravel()
+            if rng is not None:
+                jitter = (rng.random((uu.size, 2)) - 0.5) * step
+                face[:, u_axis] = np.clip(face[:, u_axis] + jitter[:, 0], -half[u_axis], half[u_axis])
+                face[:, v_axis] = np.clip(face[:, v_axis] + jitter[:, 1], -half[v_axis], half[v_axis])
             normal = np.zeros((uu.size, 3))
             normal[:, axis] = sign
             pts.append(face + centre)

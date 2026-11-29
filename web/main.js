@@ -2,53 +2,61 @@
 // desktop app; this file only draws the resulting character grid on a canvas.
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
 
-// Keep in sync with the desktop defaults in src/christmas_tree/app.py.
-const COLS = 110;
-const ROWS = 48;
-const FONT_SIZE = 12;
-const FONT = `bold ${FONT_SIZE}px Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace`;
+const FONT_FAMILY = `Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace`;
 
 const canvas = document.getElementById("screen");
 const status = document.getElementById("status");
 const ctx = canvas.getContext("2d", { alpha: false });
 
-function setupCanvas() {
-  ctx.font = FONT;
-  const cellW = Math.ceil(ctx.measureText("@").width);
-  const cellH = Math.round(FONT_SIZE * 1.25);
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = COLS * cellW * dpr;
-  canvas.height = ROWS * cellH * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.font = FONT; // resizing the canvas resets the context state
-  ctx.textBaseline = "top";
-  return { cellW, cellH };
-}
-
-async function loadView(cellAspect) {
+async function loadPython() {
   const pyodide = await loadPyodide();
   await pyodide.loadPackage("numpy");
   const archive = await (await fetch("christmas_tree.zip")).arrayBuffer();
   pyodide.unpackArchive(archive, "zip");
-  const web = pyodide.pyimport("christmas_tree.web");
-  const view = web.WebView(COLS, ROWS, cellAspect);
-  return { view, glyphs: web.GLYPHS };
+  return pyodide.pyimport("christmas_tree.web");
 }
 
-function draw(cells, glyphs, cellW, cellH) {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, COLS * cellW, ROWS * cellH);
-  for (let i = 0, n = COLS * ROWS; i < n; i++) {
+// Grid size and font size come from christmas_tree/display.py (shared with the desktop app).
+function setupCanvas(cols, rows, fontSize) {
+  const font = `bold ${fontSize}px ${FONT_FAMILY}`;
+  ctx.font = font;
+  const cellW = Math.ceil(ctx.measureText("@").width);
+  const cellH = Math.round(fontSize * 1.25);
+  // 2x is already crisp for 8px glyphs; 3x phones would triple the fill cost
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = cols * cellW * dpr;
+  canvas.height = rows * cellH * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = font; // resizing the canvas resets the context state
+  ctx.textBaseline = "top";
+
+  // cell backgrounds are one pixel per cell, scaled up with a single drawImage
+  const bgCanvas = new OffscreenCanvas(cols, rows);
+  return { cols, rows, cellW, cellH, bgCanvas, bgCtx: bgCanvas.getContext("2d") };
+}
+
+// `cells`: first cols*rows*4 bytes = glyph, R, G, B; the rest = background RGBA.
+function draw(cells, glyphs, layout) {
+  const { cols, rows, cellW, cellH, bgCanvas, bgCtx } = layout;
+  const n = cols * rows;
+  const background = new Uint8ClampedArray(cells.buffer, cells.byteOffset + n * 4, n * 4);
+  bgCtx.putImageData(new ImageData(background, cols, rows), 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bgCanvas, 0, 0, cols * cellW, rows * cellH);
+
+  for (let i = 0; i < n; i++) {
     const g = cells[i * 4];
     if (g === 0) continue;
     ctx.fillStyle = `rgb(${cells[i * 4 + 1]},${cells[i * 4 + 2]},${cells[i * 4 + 3]})`;
-    ctx.fillText(glyphs[g], (i % COLS) * cellW, Math.floor(i / COLS) * cellH);
+    ctx.fillText(glyphs[g], (i % cols) * cellW, Math.floor(i / cols) * cellH);
   }
 }
 
 async function main() {
-  const { cellW, cellH } = setupCanvas();
-  const { view, glyphs } = await loadView(cellH / cellW);
+  const web = await loadPython();
+  const layout = setupCanvas(web.display.COLS, web.display.ROWS, web.display.FONT_SIZE);
+  const view = web.WebView(layout.cols, layout.rows, layout.cellH / layout.cellW);
+  const glyphs = web.GLYPHS;
 
   let t = 0;
   let paused = false;
@@ -74,7 +82,7 @@ async function main() {
     const packed = view.render(t);
     const buffer = packed.getBuffer("u8");
     try {
-      draw(buffer.data, glyphs, cellW, cellH);
+      draw(buffer.data, glyphs, layout);
     } finally {
       buffer.release();
       packed.destroy();
