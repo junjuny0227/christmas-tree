@@ -67,6 +67,7 @@ async function main() {
   window.addEventListener("keydown", (e) => {
     if (e.code === "Space") paused = !paused;
     if (e.code === "KeyR") t = 0;
+    if (e.key.length === 1) view.key(e.key); // easter egg lives in Python (stage.py)
   });
   // touch devices have no keyboard: tap pauses, double tap restarts
   canvas.addEventListener("click", () => { paused = !paused; });

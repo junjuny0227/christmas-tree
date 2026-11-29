@@ -12,15 +12,19 @@ import numpy as np
 from . import display
 from .camera import camera_at
 from .raster import GLYPHS, Rasterizer
-from .scene import Scene
+from .stage import Stage
 
 __all__ = ["GLYPHS", "WebView", "display"]
 
 
 class WebView:
     def __init__(self, cols: int, rows: int, cell_aspect: float) -> None:
-        self.scene = Scene()
+        self.stage = Stage()
         self.rasterizer = Rasterizer(cols, rows, cell_aspect)
+
+    def key(self, char: str) -> bool:
+        """Forward a typed character (easter egg); True if the theme switched."""
+        return self.stage.key(char)
 
     def render(self, t: float) -> np.ndarray:
         """Return ``rows * cols * 8`` uint8 values.
@@ -29,7 +33,7 @@ class WebView:
         as RGBA, laid out so JS can wrap it in an ``ImageData`` directly.
         """
         cam = camera_at(t)
-        grid = self.rasterizer.rasterize(self.scene.frame(t, facing_yaw=cam.yaw), cam)
+        grid = self.rasterizer.rasterize(self.stage.frame(t, cam.yaw), cam)
         packed = np.empty((2, *grid.glyph.shape, 4), dtype=np.uint8)
         packed[0, ..., 0] = grid.glyph
         packed[0, ..., 1:] = grid.color

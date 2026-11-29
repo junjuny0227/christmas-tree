@@ -11,7 +11,8 @@ import os
 
 from . import display
 from .camera import camera_at
-from .scene import Scene
+from .stage import Stage
+from .themes import THEMES
 
 
 def _parse_args() -> argparse.Namespace:
@@ -22,6 +23,8 @@ def _parse_args() -> argparse.Namespace:
     ap.add_argument("--speed", type=float, default=1.0, help="animation speed multiplier")
     ap.add_argument("--snapshot", metavar="PNG", help="render one frame to a file and exit")
     ap.add_argument("--at", type=float, default=13.5, help="time (s) for --snapshot")
+    ap.add_argument("--theme", choices=sorted(THEMES), default="classic",
+                    help="starting theme (type 'kitty' in the window to toggle)")
     return ap.parse_args()
 
 
@@ -39,11 +42,11 @@ def main() -> None:
     pygame.display.set_mode((1, 1))  # needed before convert_alpha() in the atlas
     renderer = PygameRenderer(args.cols, args.rows, args.font_size)
     screen = pygame.display.set_mode((renderer.width, renderer.height))
-    scene = Scene()
+    stage = Stage(args.theme)
 
     if args.snapshot:
         cam = camera_at(args.at)
-        image = renderer.render(scene.frame(args.at, facing_yaw=cam.yaw), cam)
+        image = renderer.render(stage.frame(args.at, cam.yaw), cam)
         pygame.surfarray.blit_array(screen, image.swapaxes(0, 1))
         pygame.image.save(screen, args.snapshot)
         print(f"saved {args.snapshot} ({renderer.width}x{renderer.height}) at t={args.at}s")
@@ -63,10 +66,12 @@ def main() -> None:
                     paused = not paused
                 elif event.key == pygame.K_r:
                     t = 0.0
+                elif event.unicode:
+                    stage.key(event.unicode)
         if not paused:
             t += dt * args.speed
         cam = camera_at(t)
-        image = renderer.render(scene.frame(t, facing_yaw=cam.yaw), cam)
+        image = renderer.render(stage.frame(t, cam.yaw), cam)
         pygame.surfarray.blit_array(screen, image.swapaxes(0, 1))
         pygame.display.flip()
         pygame.display.set_caption(f"Christmas Tree  t={t:4.1f}s  {clock.get_fps():4.0f} fps")

@@ -34,6 +34,13 @@ def spheres(centers: Array, radii: Array, n_each: int, rng: np.random.Generator)
     return centers[owner] + normals * radii[owner, None], normals, owner
 
 
+def ellipsoid(center, radii, n: int, rng: np.random.Generator) -> tuple[Array, Array]:
+    """Surface of an axis-aligned ellipsoid with true (gradient) normals."""
+    radii = np.asarray(radii, dtype=float)
+    unit = _normalize(rng.normal(size=(n, 3)))
+    return np.asarray(center) + unit * radii, _normalize(unit / radii)
+
+
 def disk(radius: float, n: int, rng: np.random.Generator, y: float = 0.0) -> tuple[Array, Array]:
     r = radius * np.sqrt(rng.random(n))
     theta = rng.random(n) * 2 * np.pi
